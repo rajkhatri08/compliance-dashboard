@@ -5,6 +5,7 @@ import Nav from "../Nav";
 import WakeNotice from "../WakeNotice";
 import { callApi } from "../backend";
 import { chunkGovernance, readableTime } from "../format";
+import { Markdown } from "../markdown";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
 export default function Audit() {
@@ -92,7 +93,9 @@ export default function Audit() {
             {e.answer && (
               <details className="mt-2 text-sm">
                 <summary className="cursor-pointer text-gray-600">Answer and sources</summary>
-                <p className="mt-1 whitespace-pre-wrap">{e.answer}</p>
+                <div className="mt-1">
+                  <Markdown text={e.answer} />
+                </div>
                 {e.chunks && e.chunks.length > 0 && (
                   <ul className="mt-2 text-xs text-gray-500 font-mono">
                     {e.chunks.map((c) => (

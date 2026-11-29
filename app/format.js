@@ -50,6 +50,20 @@ export function readableTime(timestamp) {
   return new Date(timestamp + "Z").toLocaleString(undefined, { timeZone: "UTC" }) + " (time zone not recorded)";
 }
 
+// The message for an upload or a governance change that failed (`failure` is callApi's ApiError). With no reply at
+// all (status 0: lost, or past its time limit), or a reply that isn't the API's own (Render's error page), nobody knows
+// whether it went through, so it is never sent again by itself: `check` says how to find out before trying again. The
+// API's own refusals (401, 409, 413, 429, 503, …) say what happened.
+export function uncertainOutcome(failure, check) {
+  if (failure.status === 0) {
+    return "No reply from the backend, so it may still have gone through. " + check;
+  }
+  if (!failure.fromApi) {
+    return failure.message + " It may still have gone through. " + check;
+  }
+  return failure.message;
+}
+
 // What an audit row recorded about one chunk's document when the tier was decided: "approved · review 2027-05-25".
 // Rows written before governance was read per question (P1.1) don't record it, and get "".
 export function chunkGovernance(chunk) {

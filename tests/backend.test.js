@@ -1,7 +1,7 @@
 import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { UNREACHABLE, callApi, currentWait, pollHealth, waitForBackend } from "../app/backend.js";
+import { UNREACHABLE, callApi, currentWait, pollHealth, timeoutFor, waitForBackend } from "../app/backend.js";
 
 // No test may reach a real server, even one that forgets its fake: this replaces the real fetch for the whole file,
 // and each test's own fake goes on top of it.
@@ -151,6 +151,101 @@ test("a question is sent as JSON, and an upload as the browser's own multipart f
   assert.equal(query.arguments[1].body, '{"question":"how fast must a breach be reported"}');
   assert.equal(upload.arguments[1].body, form);
   assert.equal(upload.arguments[1].headers["Content-Type"], undefined); // set by the browser, with its boundary
+});
+
+test("each kind of request has its own time limit", () => {
+  assert.equal(timeoutFor("GET", "/documents"), 30_000);
+  assert.equal(timeoutFor("GET", "/governance-events?filename=a.txt"), 30_000);
+  assert.equal(timeoutFor("POST", "/query"), 90_000);
+  for (const action of ["approve", "unapprove", "retire"]) {
+    assert.equal(timeoutFor("POST", "/documents/a.txt/" + action), 60_000);
+  }
+  assert.equal(timeoutFor("POST", "/documents/a.txt/reinstate"), 600_000);
+  assert.equal(timeoutFor("POST", "/upload"), 600_000);
+});
+
+// What fetch rejects with when a request's time limit (AbortSignal.timeout) runs out
+function timedOut() {
+  throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+}
+
+test("every request is sent with a time limit, and a read sent again gets a fresh one", async () => {
+  const signals = [];
+  const fetch = fakeApi((url, options) => {
+    signals.push(options.signal);
+    return signals.length === 1 ? timedOut() : Response.json({ count: 0, documents: [] });
+  });
+  assert.deepEqual(await callApi("/documents"), { count: 0, documents: [] });
+  const order = fetch.mock.calls.map((call) => (call.arguments[0].endsWith("/health") ? "health" : "documents"));
+  assert.deepEqual(order.slice(-3), ["documents", "health", "documents"]); // past its limit, it waited, then went again
+  assert.equal(signals.length, 2);
+  assert.ok(signals.every((signal) => signal instanceof AbortSignal));
+  assert.notEqual(signals[0], signals[1]);
+  assert.equal(signals[1].aborted, false);
+});
+
+test("an upload or a change that runs out of time is status 0 and isn't sent again: it may have gone through", async () => {
+  const fetch = fakeApi(timedOut);
+  await assert.rejects(callApi("/upload", { method: "POST", form: new FormData() }), { status: 0, fromApi: false });
+  await assert.rejects(callApi("/documents/policy.txt/approve", { method: "POST", token: "the-reviewers-token" }),
+    { status: 0, fromApi: false });
+  assert.equal(pageRequests(fetch).length, 2); // each sent once
+});
+
+test("a tab that hasn't heard from the backend for over 10 minutes asks /health before it sends anything", async () => {
+  fakeApi(() => Response.json({}));
+  await callApi("/documents"); // the backend answers now
+  mock.restoreAll();
+
+  const later = Date.now() + 10 * 60 * 1000 + 1;
+  mock.method(Date, "now", () => later);
+  const held = []; // the /health requests waiting for the backend to wake, each one's way to answer it
+  const fetch = mock.method(globalThis, "fetch", (url) =>
+    url.endsWith("/health") ? new Promise((resolve) => held.push(resolve)) : Promise.resolve(Response.json({ stored: true })));
+  const upload = callApi("/upload", { method: "POST", form: new FormData() });
+  // Until the new wait has asked /health; bounded, so that if no wait starts, the test fails below instead of hanging
+  for (let turn = 0; held.length === 0 && turn < 100; turn += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const sentMeanwhile = pageRequests(fetch).length;
+  const shownFor = currentWait(); // what WakeNotice shows the notice for
+
+  // Answer every held request first, so that a failure below can't leave a wait open for the tests after it
+  held.forEach((answer) => answer(Response.json({ status: "ok" })));
+  assert.deepEqual(await upload, { stored: true });
+  assert.equal(sentMeanwhile, 0); // nothing went to the backend before /health had answered
+  assert.notEqual(shownFor, 0);
+  assert.equal(pageRequests(fetch).length, 1); // then the upload, once
+});
+
+test("a tab that heard from the backend 9 minutes ago sends at once", async () => {
+  fakeApi(() => Response.json({}));
+  await callApi("/documents");
+  mock.restoreAll();
+
+  const nineMinutesLater = Date.now() + 9 * 60 * 1000;
+  mock.method(Date, "now", () => nineMinutesLater);
+  const fetch = fakeApi(() => Response.json({ stored: true }));
+  await callApi("/upload", { method: "POST", form: new FormData() });
+  assert.deepEqual(fetch.mock.calls.map((call) => call.arguments[0].endsWith("/upload")), [true]); // no /health first
+});
+
+test("the API's own error counts as hearing from the backend, and Render's error page doesn't", async () => {
+  let now = Date.now();
+  mock.method(Date, "now", () => now);
+  const replies = [
+    () => Response.json({ detail: "a document with this name already exists" }, { status: 409 }),
+    () => new Response("<html>Bad Gateway</html>", { status: 502, headers: { "Content-Type": "text/html" } }),
+    () => Response.json({ stored: true }),
+  ];
+  const fetch = fakeApi(() => replies.shift()());
+  await assert.rejects(callApi("/upload", { method: "POST", form: new FormData() }), { status: 409 });
+  now += 9 * 60 * 1000;
+  await assert.rejects(callApi("/upload", { method: "POST", form: new FormData() }), { status: 502 });
+  now += 2 * 60 * 1000; // 11 minutes after the API's 409, 2 after Render's 502
+  assert.deepEqual(await callApi("/upload", { method: "POST", form: new FormData() }), { stored: true });
+  const order = fetch.mock.calls.map((call) => (call.arguments[0].endsWith("/health") ? "health" : "upload"));
+  assert.deepEqual(order.slice(-4), ["upload", "upload", "health", "upload"]);
 });
 
 test("the poll goes on through failed requests and other statuses until /health answers 200", async () => {

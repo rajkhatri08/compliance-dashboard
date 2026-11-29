@@ -5,6 +5,7 @@ import Nav from "./Nav";
 import WakeNotice from "./WakeNotice";
 import { callApi } from "./backend";
 import { timingLine } from "./format";
+import { Markdown } from "./markdown";
 
 export default function Home() {
   const [question, setQuestion] = useState("");
@@ -79,7 +80,10 @@ export default function Home() {
               <span className="font-bold">No answer.</span> {result.answer}
             </p>
           ) : (
-            <p className="mt-4 whitespace-pre-wrap">{result.answer}</p>
+            // The model's Markdown, drawn without links, images or HTML (app/markdown.js)
+            <div className="mt-4">
+              <Markdown text={result.answer} />
+            </div>
           )}
 
           {result.timings_ms && <p className="mt-3 text-xs text-gray-500">{timingLine(result.timings_ms)}</p>}

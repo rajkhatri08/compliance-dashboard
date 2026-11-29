@@ -22,5 +22,5 @@ jobs:
           cache: npm
       - run: npm ci # exactly the versions in package-lock.json
       - run: npm run lint
-      - run: npm test # the helpers in app/backend.js and app/format.js, with Node's own test runner
+      - run: npm test # app/backend.js, app/format.js and app/markdown.js, with Node's own test runner
       - run: npm run build

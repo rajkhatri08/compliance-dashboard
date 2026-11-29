@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { chunkGovernance, eventSummary, readableTime, stateLabel, timingLine } from "../app/format.js";
+import { chunkGovernance, eventSummary, readableTime, stateLabel, timingLine, uncertainOutcome } from "../app/format.js";
 
 process.env.TZ = "Asia/Kolkata"; // the times below are read as a viewer in India (UTC+5:30) would see them
 
@@ -64,4 +64,22 @@ test("an audit time written before P0.2, with no zone recorded, is shown as writ
 
 test("a missing time is shown as a dash", () => {
   assert.equal(readableTime(null), "—");
+});
+
+const CHECK = "Check its status in the list, or its History, before trying again.";
+
+test("an upload or a change that got no reply may still have gone through, and says how to check", () => {
+  assert.equal(uncertainOutcome({ status: 0, message: "Backend unreachable", fromApi: false }, CHECK),
+    "No reply from the backend, so it may still have gone through. " + CHECK);
+});
+
+test("one answered by Render's error page, not by the API, may still have gone through too", () => {
+  const failure = { status: 502, message: "The server answered with an error (HTTP 502).", fromApi: false };
+  assert.equal(uncertainOutcome(failure, CHECK),
+    "The server answered with an error (HTTP 502). It may still have gone through. " + CHECK);
+});
+
+test("the API's own refusal says what happened, with nothing to check", () => {
+  const failure = { status: 409, message: "a document with this name already exists", fromApi: true };
+  assert.equal(uncertainOutcome(failure, CHECK), "a document with this name already exists");
 });

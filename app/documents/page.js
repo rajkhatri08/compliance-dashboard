@@ -4,7 +4,7 @@ import { Fragment, useState, useEffect } from "react";
 import Nav from "../Nav";
 import WakeNotice from "../WakeNotice";
 import { callApi } from "../backend";
-import { eventSummary, readableTime } from "../format";
+import { eventSummary, readableTime, uncertainOutcome } from "../format";
 import { signOut, useReviewer } from "../reviewer";
 
 // Two of the API's limits (upload.py). The API checks them again: they are checked here only so that a
@@ -22,6 +22,7 @@ const UPLOADED =
 const CHECK_THE_LIST = "Reload this page in a few minutes: if the document is listed, it was saved; if not, try again.";
 const CHECK_THE_REINSTATE =
   "Reload this page in a few minutes: if the document is listed as active, it was reinstated; if not, try again.";
+const CHECK_THE_STATUS = "Check its status in the list, or its History, before trying again.";
 const TOKEN_REFUSED =
   "The API refused your reviewer token, so you've been signed out. Sign in as a reviewer again.";
 
@@ -38,18 +39,6 @@ function fileProblem(file) {
     return "the file is larger than " + MAX_UPLOAD_MB + " MB, the upload limit";
   }
   return "";
-}
-
-// The message for a failed upload or reinstate. Both can take minutes, so contact can be lost in the middle; when the
-// reply isn't the API's own, nobody knows whether the document was stored, and `check` says how to find out.
-function longRequestError(failure, check) {
-  if (failure.status === 0) {
-    return "Lost contact with the backend. " + check;
-  }
-  if (!failure.fromApi) {
-    return failure.message + " " + check;
-  }
-  return failure.message;
 }
 
 // One document's governance history, newest first, as GET /governance-events returns it; null while it loads.
@@ -156,10 +145,8 @@ export default function Documents() {
       if (failure.status === 401) {
         signOut(); // the token isn't accepted any more, so the buttons it would need go too
         setChangeError(TOKEN_REFUSED);
-      } else if (action === "reinstate") {
-        setChangeError(longRequestError(failure, CHECK_THE_REINSTATE));
       } else {
-        setChangeError(failure.message);
+        setChangeError(uncertainOutcome(failure, action === "reinstate" ? CHECK_THE_REINSTATE : CHECK_THE_STATUS));
       }
     } finally {
       setPending(null);
@@ -211,7 +198,7 @@ export default function Documents() {
     try {
       await callApi("/upload", { method: "POST", form: form });
     } catch (failure) {
-      setUploadError(longRequestError(failure, CHECK_THE_LIST)); // 409, 413, 422, 429 and 503 in the API's words
+      setUploadError(uncertainOutcome(failure, CHECK_THE_LIST)); // 409, 413, 422, 429 and 503 in the API's words
       return;
     } finally {
       setUploading(false);
