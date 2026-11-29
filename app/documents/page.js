@@ -1,8 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import Link from "next/link";
+import { Fragment, useState, useEffect } from "react";
+import Nav from "../Nav";
 import WakeNotice from "../WakeNotice";
+import { callApi } from "../backend";
+import { eventSummary, readableTime } from "../format";
+import { signOut, useReviewer } from "../reviewer";
 
 // Two of the API's limits (upload.py). The API checks them again: they are checked here only so that a
 // file the API would refuse gets an answer at once, not after a long upload. Its page and chunk limits
@@ -17,6 +20,13 @@ const DATA_NOTICE =
 const UPLOADED =
   "Uploaded and searchable. It's unapproved, so answers drawn from it are BRONZE until a reviewer approves it.";
 const CHECK_THE_LIST = "Reload this page in a few minutes: if the document is listed, it was saved; if not, try again.";
+const CHECK_THE_REINSTATE =
+  "Reload this page in a few minutes: if the document is listed as active, it was reinstated; if not, try again.";
+const TOKEN_REFUSED =
+  "The API refused your reviewer token, so you've been signed out. Sign in as a reviewer again.";
+
+// What the row shows while its change is being made.
+const IN_PROGRESS = { approve: "Approving…", unapprove: "Revoking…", retire: "Retiring…", reinstate: "Reinstating…" };
 
 // What's wrong with the file, in the API's own words, or "" if it can be sent.
 function fileProblem(file) {
@@ -30,23 +40,49 @@ function fileProblem(file) {
   return "";
 }
 
-// The API's error message exactly as it wrote it. A reply that isn't the API's own, such as the
-// HTML page Render sends with a 502 when the backend crashes or restarts, gets a plain explanation.
-async function uploadErrorMessage(res) {
-  try {
-    const body = await res.json();
-    if (typeof body.detail === "string") {
-      return body.detail;
-    }
-  } catch {
-    // not JSON
+// The message for a failed upload or reinstate. Both can take minutes, so contact can be lost in the middle; when the
+// reply isn't the API's own, nobody knows whether the document was stored, and `check` says how to find out.
+function longRequestError(failure, check) {
+  if (failure.status === 0) {
+    return "Lost contact with the backend. " + check;
   }
-  return "The server failed while processing the upload (HTTP " + res.status + "). " + CHECK_THE_LIST;
+  if (!failure.fromApi) {
+    return failure.message + " " + check;
+  }
+  return failure.message;
+}
+
+// One document's governance history, newest first, as GET /governance-events returns it; null while it loads.
+function HistoryPanel({ history }) {
+  if (history === null) {
+    return <p>Loading…</p>;
+  }
+  if (history.error) {
+    return <p className="text-red-700 dark:text-red-400">{history.error}</p>;
+  }
+  if (history.events.length === 0) {
+    return <p>No changes recorded yet.</p>;
+  }
+  return (
+    <ul className="space-y-1">
+      {history.events.map((event) => (
+        // The API gives UTC; the browser shows it in the viewer's own time zone
+        <li key={event.id}>{readableTime(event.timestamp)} · {eventSummary(event)}</li>
+      ))}
+    </ul>
+  );
 }
 
 export default function Documents() {
-  const [docs, setDocs] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const reviewer = useReviewer(); // {token, name} when signed in, else null
+  const [docs, setDocs] = useState(null); // null until the first list arrives
+  const [loadError, setLoadError] = useState("");
+  const [reloads, setReloads] = useState(0); // counts the changes made: each one fetches the list again (below)
+  const [historyFor, setHistoryFor] = useState(""); // the document whose history is open, or ""
+  const [history, setHistory] = useState(null); // {filename, events} or {filename, error}
+  const [pending, setPending] = useState(null); // {filename, action} while a change is being made
+  const [changeMessage, setChangeMessage] = useState("");
+  const [changeError, setChangeError] = useState("");
   const [file, setFile] = useState(null);
   const [owner, setOwner] = useState("");
   const [version, setVersion] = useState("");
@@ -55,43 +91,102 @@ export default function Documents() {
   const [uploadMessage, setUploadMessage] = useState("");
   const [uploadError, setUploadError] = useState("");
 
+  // The list, once the backend has answered /health (callApi waits), and again after each change. If an older fetch
+  // answers after a newer one has started, `ignore` stops it overwriting the newer list.
   useEffect(() => {
-    fetch(process.env.NEXT_PUBLIC_API_URL + "/documents")
-      .then((res) => res.json())
+    let ignore = false;
+    callApi("/documents")
       .then((data) => {
-        setDocs(data.documents);
-        setLoading(false);
+        if (!ignore) {
+          setDocs(data.documents);
+          setLoadError("");
+        }
+      })
+      .catch((failure) => {
+        if (!ignore) {
+          setLoadError(failure.message);
+        }
       });
-  }, []);
+    return () => {
+      ignore = true;
+    };
+  }, [reloads]);
 
-  async function refresh() {
-    const res = await fetch(process.env.NEXT_PUBLIC_API_URL + "/documents");
-    const data = await res.json();
-    setDocs(data.documents);
+  // The open document's history, fetched when it opens and after each change. `ignore` again: a late reply for one
+  // document is never shown under another.
+  useEffect(() => {
+    if (!historyFor) {
+      return;
+    }
+    let ignore = false;
+    callApi("/governance-events?filename=" + encodeURIComponent(historyFor))
+      .then((data) => {
+        if (!ignore) {
+          setHistory({ filename: historyFor, events: data.events });
+        }
+      })
+      .catch((failure) => {
+        if (!ignore) {
+          setHistory({ filename: historyFor, error: failure.message });
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [historyFor, reloads]);
+
+  function toggleHistory(filename) {
+    setHistoryFor(historyFor === filename ? "" : filename);
   }
 
-  async function toggleApproval(filename, currentlyApproved) {
-    const action = currentlyApproved ? "unapprove" : "approve";
-    await fetch(process.env.NEXT_PUBLIC_API_URL + "/documents/" + filename + "/" + action, {
-      method: "POST",
-    });
-    await refresh();
+  // Approve, unapprove, retire or reinstate, with the reviewer's token. One change at a time; afterwards the list and
+  // any open history are fetched again, so they show what the API holds now, whether the change worked or not.
+  async function change(filename, action) {
+    setPending({ filename, action });
+    setChangeMessage("");
+    setChangeError("");
+    try {
+      const result = await callApi("/documents/" + encodeURIComponent(filename) + "/" + action,
+        { method: "POST", token: reviewer.token });
+      if (action === "reinstate") {
+        setChangeMessage("Reinstated " + filename + ": " + result.chunks + " chunks searchable again. It's " +
+          "unapproved, so answers drawn from it are BRONZE until a reviewer approves it.");
+      }
+    } catch (failure) {
+      if (failure.status === 401) {
+        signOut(); // the token isn't accepted any more, so the buttons it would need go too
+        setChangeError(TOKEN_REFUSED);
+      } else if (action === "reinstate") {
+        setChangeError(longRequestError(failure, CHECK_THE_REINSTATE));
+      } else {
+        setChangeError(failure.message);
+      }
+    } finally {
+      setPending(null);
+      setReloads((count) => count + 1);
+    }
   }
 
-  async function retire(filename) {
+  function retire(filename) {
     const confirmed = window.confirm(
       "Retire " + filename + "?\n\n" +
       "It stops being used to answer questions immediately. " +
       "It can be reinstated, but only unapproved: it would need a fresh approval."
     );
-    if (!confirmed) {
-      return;
+    if (confirmed) {
+      change(filename, "retire");
     }
+  }
 
-    await fetch(process.env.NEXT_PUBLIC_API_URL + "/documents/" + filename + "/retire", {
-      method: "POST",
-    });
-    await refresh();
+  function reinstate(filename) {
+    const confirmed = window.confirm(
+      "Reinstate " + filename + "?\n\n" +
+      "It is used to answer questions again at once, but unapproved: answers drawn from it are BRONZE " +
+      "until a reviewer approves it. If its vectors have to be computed again, this can take a few minutes."
+    );
+    if (confirmed) {
+      change(filename, "reinstate");
+    }
   }
 
   function chooseFile(event) {
@@ -114,17 +209,9 @@ export default function Documents() {
     form.append("review_date", reviewDate);
 
     try {
-      const res = await fetch(process.env.NEXT_PUBLIC_API_URL + "/upload", {
-        method: "POST",
-        body: form,
-      });
-      if (!res.ok) {
-        setUploadError(await uploadErrorMessage(res));
-        return;
-      }
-    } catch {
-      // No reply at all: the network failed, or the backend went away in the middle of the upload.
-      setUploadError("Lost contact with the backend. " + CHECK_THE_LIST);
+      await callApi("/upload", { method: "POST", form: form });
+    } catch (failure) {
+      setUploadError(longRequestError(failure, CHECK_THE_LIST)); // 409, 413, 422, 429 and 503 in the API's words
       return;
     } finally {
       setUploading(false);
@@ -135,24 +222,38 @@ export default function Documents() {
     setVersion("");
     setReviewDate("");
     setUploadMessage(UPLOADED);
-    await refresh();
+    setReloads((count) => count + 1);
   }
+
+  const columns = reviewer ? 7 : 6; // the history row spans them all
 
   return (
     <main className="p-8 max-w-4xl">
-      <nav className="mb-6 flex gap-4 text-sm">
-        <Link href="/" className="underline">Query</Link>
-        <Link href="/documents" className="underline">Documents</Link>
-        <Link href="/audit" className="underline">Audit</Link>
-      </nav>
+      <Nav />
 
       <WakeNotice />
 
       <h1 className="text-2xl font-bold">Document Inventory</h1>
+      {!reviewer && (
+        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+          Sign in as a reviewer to approve, revoke, retire or reinstate documents.
+        </p>
+      )}
 
-      {loading && <p className="mt-4 text-gray-500">Loading...</p>}
+      {docs === null && !loadError && <p className="mt-4 text-gray-500">Loading...</p>}
+      {loadError && <p className="mt-4 text-sm text-red-700 dark:text-red-400">{loadError}</p>}
+      {docs !== null && docs.length === 0 && <p className="mt-4 text-gray-500">No documents yet.</p>}
 
-      {!loading && (
+      {pending && pending.action === "reinstate" && (
+        <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
+          Reinstating {pending.filename}… if its vectors have to be computed again, this can take a few minutes on
+          this free server.
+        </p>
+      )}
+      {changeMessage && <p className="mt-4 text-sm text-green-700 dark:text-green-400">{changeMessage}</p>}
+      {changeError && <p className="mt-4 text-sm text-red-700 dark:text-red-400">{changeError}</p>}
+
+      {docs !== null && docs.length > 0 && (
         <table className="mt-6 w-full text-sm">
           <thead>
             <tr className="text-left border-b">
@@ -161,42 +262,73 @@ export default function Documents() {
               <th>Version</th>
               <th>Review date</th>
               <th>Status</th>
-              <th>Action</th>
+              <th>History</th>
+              {reviewer && <th>Action</th>}
             </tr>
           </thead>
           <tbody>
             {docs.map((d) => (
-              <tr key={d.filename} className={d.retired ? "border-b text-gray-400" : "border-b"}>
-                <td className="py-2">{d.filename}</td>
-                <td>{d.owner}</td>
-                <td>{d.version}</td>
-                <td>{d.review_date}</td>
-                <td>
-                  {d.retired && <span className="text-gray-500">RETIRED</span>}
-                  {!d.retired && !d.approved && <span className="text-orange-700">UNAPPROVED</span>}
-                  {!d.retired && !d.approved && d.expired && <span>{" · "}</span>}
-                  {!d.retired && d.expired && <span className="text-red-700">EXPIRED</span>}
-                  {!d.retired && d.approved && !d.expired && <span className="text-green-700">CURRENT</span>}
-                </td>
-                <td>
-                  {!d.retired && (
-                    <>
-                      <button
-                        className="text-xs underline"
-                        onClick={() => toggleApproval(d.filename, d.approved)}
-                      >
-                        {d.approved ? "Revoke" : "Approve"}
-                      </button>
-                      <button
-                        className="text-xs underline ml-3 text-gray-500"
-                        onClick={() => retire(d.filename)}
-                      >
-                        Retire
-                      </button>
-                    </>
+              <Fragment key={d.filename}>
+                <tr className={d.retired ? "border-b text-gray-400" : "border-b"}>
+                  <td className="py-2">{d.filename}</td>
+                  <td>{d.owner}</td>
+                  <td>{d.version}</td>
+                  <td>{d.review_date}</td>
+                  <td>
+                    {d.retired && <span className="text-gray-500">RETIRED</span>}
+                    {!d.retired && !d.approved && <span className="text-orange-700">UNAPPROVED</span>}
+                    {!d.retired && !d.approved && d.expired && <span>{" · "}</span>}
+                    {!d.retired && d.expired && <span className="text-red-700">EXPIRED</span>}
+                    {!d.retired && d.approved && !d.expired && <span className="text-green-700">CURRENT</span>}
+                  </td>
+                  <td>
+                    <button className="text-xs underline" onClick={() => toggleHistory(d.filename)}>
+                      {historyFor === d.filename ? "Hide" : "Show"}
+                    </button>
+                  </td>
+                  {reviewer && (
+                    <td>
+                      {pending && pending.filename === d.filename && (
+                        <span className="text-xs text-gray-500">{IN_PROGRESS[pending.action]}</span>
+                      )}
+                      {!(pending && pending.filename === d.filename) && !d.retired && (
+                        <>
+                          <button
+                            className="text-xs underline disabled:no-underline disabled:text-gray-400"
+                            disabled={pending !== null}
+                            onClick={() => change(d.filename, d.approved ? "unapprove" : "approve")}
+                          >
+                            {d.approved ? "Revoke" : "Approve"}
+                          </button>
+                          <button
+                            className="text-xs underline ml-3 text-gray-500 disabled:no-underline disabled:text-gray-400"
+                            disabled={pending !== null}
+                            onClick={() => retire(d.filename)}
+                          >
+                            Retire
+                          </button>
+                        </>
+                      )}
+                      {!(pending && pending.filename === d.filename) && d.retired && (
+                        <button
+                          className="text-xs underline text-gray-500 disabled:no-underline disabled:text-gray-400"
+                          disabled={pending !== null}
+                          onClick={() => reinstate(d.filename)}
+                        >
+                          Reinstate
+                        </button>
+                      )}
+                    </td>
                   )}
-                </td>
-              </tr>
+                </tr>
+                {historyFor === d.filename && (
+                  <tr className="border-b">
+                    <td colSpan={columns} className="pb-3 pl-4 text-xs text-gray-600 dark:text-gray-400">
+                      <HistoryPanel history={history && history.filename === d.filename ? history : null} />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>

@@ -1,21 +1,23 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import Link from "next/link";
+import Nav from "../Nav";
 import WakeNotice from "../WakeNotice";
+import { callApi } from "../backend";
+import { chunkGovernance, readableTime } from "../format";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
 export default function Audit() {
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
+  // callApi waits for the backend's /health first; the state is set only once the reply has come
   useEffect(() => {
-    fetch(process.env.NEXT_PUBLIC_API_URL + "/audit")
-      .then((res) => res.json())
-      .then((data) => {
-        setEntries(data.entries);
-        setLoading(false);
-      });
+    callApi("/audit")
+      .then((data) => setEntries(data.entries))
+      .catch((failure) => setError(failure.message))
+      .finally(() => setLoading(false));
   }, []);
 
   const counts = { GOLD: 0, SILVER: 0, BRONZE: 0 };
@@ -31,18 +33,20 @@ export default function Audit() {
 
   return (
     <main className="p-8 max-w-4xl">
-      <nav className="mb-6 flex gap-4 text-sm">
-        <Link href="/" className="underline">Query</Link>
-        <Link href="/documents" className="underline">Documents</Link>
-        <Link href="/audit" className="underline">Audit</Link>
-      </nav>
+      <Nav />
 
       <WakeNotice />
 
       <h1 className="text-2xl font-bold">Audit Log</h1>
-      <p className="mt-1 text-gray-600 text-sm">{entries.length} queries recorded</p>
 
       {loading && <p className="mt-4 text-gray-500">Loading...</p>}
+      {error && <p className="mt-4 text-sm text-red-700 dark:text-red-400">{error}</p>}
+      {!loading && !error && (
+        <p className="mt-1 text-gray-600 text-sm">{entries.length} queries recorded</p>
+      )}
+      {!loading && !error && entries.length === 0 && (
+        <p className="mt-4 text-gray-500">No questions recorded yet.</p>
+      )}
 
       {!loading && entries.length > 0 && (
         <div className="mt-6 h-48">
@@ -70,7 +74,7 @@ export default function Audit() {
               }>
                 {e.tier}
               </span>
-              <span className="text-xs text-gray-500">{e.timestamp}</span>
+              <span className="text-xs text-gray-500">{readableTime(e.timestamp)}</span>
               <span className="text-xs text-gray-500">
                 distance {typeof e.top_distance === "number" ? e.top_distance.toFixed(3) : "—"}
               </span>
@@ -92,7 +96,11 @@ export default function Audit() {
                 {e.chunks && e.chunks.length > 0 && (
                   <ul className="mt-2 text-xs text-gray-500 font-mono">
                     {e.chunks.map((c) => (
-                      <li key={c.chunk_id}>{c.chunk_id} · distance {c.distance.toFixed(3)}</li>
+                      <li key={c.chunk_id}>
+                        {c.chunk_id} · distance {c.distance.toFixed(3)}
+                        {/* the governance its document had when the tier was decided; older rows don't record it */}
+                        {chunkGovernance(c) && " · " + chunkGovernance(c)}
+                      </li>
                     ))}
                   </ul>
                 )}

@@ -1,4 +1,4 @@
-# Lints and builds the dashboard on each push and pull request, as Vercel builds it.
+# Lints, tests and builds the dashboard on each push and pull request, building it as Vercel does.
 name: ci
 
 on: [push, pull_request]
@@ -22,4 +22,5 @@ jobs:
           cache: npm
       - run: npm ci # exactly the versions in package-lock.json
       - run: npm run lint
+      - run: npm test # the helpers in app/backend.js and app/format.js, with Node's own test runner
       - run: npm run build

@@ -1,0 +1,62 @@
+// Text the pages show, built from the API's replies. Plain functions with no React, so that Node's test runner checks
+// them (tests/format.test.js).
+
+// The steps of answering a question, in the order they run: the key in /query's timings_ms, and the name shown.
+const STAGES = [
+  ["retrieval", "retrieval"],
+  ["governance", "governance"],
+  ["generation", "model"],
+  ["audit_write", "audit write"],
+];
+
+// "answered in 1.8 s · retrieval 52 ms · governance 2 ms · model 1702 ms · audit write 31 ms". A step that didn't run
+// is null in timings_ms and left out here: when no source passed the relevance filter, there was no governance to
+// read and no model to ask.
+export function timingLine(timings) {
+  const parts = ["answered in " + (timings.total / 1000).toFixed(1) + " s"];
+  for (const [key, name] of STAGES) {
+    if (typeof timings[key] === "number") {
+      parts.push(name + " " + timings[key] + " ms");
+    }
+  }
+  return parts.join(" · ");
+}
+
+// A document's governance state in one word. Approved only if exactly true, as the API decides it: a null, a missing
+// value or anything else counts as unapproved (fail closed).
+export function stateLabel(state) {
+  if (state.retired === true) {
+    return "retired";
+  }
+  return state.approved === true ? "approved" : "unapproved";
+}
+
+// One governance event as a line: "raj · approve: unapproved → approved". A change that changed nothing (approving an
+// approved document) is recorded too, and reads "approved → approved".
+export function eventSummary(event) {
+  return event.actor + " · " + event.action + ": " + stateLabel(event.before) + " → " + stateLabel(event.after);
+}
+
+// A time from the API, in the viewer's own time zone and their browser's format. The API sends UTC with its offset,
+// except in audit rows written before P0.2, whose time recorded no zone (the writing machine's clock: IST on a Mac,
+// UTC on Render). Those can't be converted, so they are shown as written, and say so.
+export function readableTime(timestamp) {
+  if (!timestamp) {
+    return "—";
+  }
+  if (/(Z|[+-]\d\d:\d\d)$/.test(timestamp)) {
+    return new Date(timestamp).toLocaleString();
+  }
+  return new Date(timestamp + "Z").toLocaleString(undefined, { timeZone: "UTC" }) + " (time zone not recorded)";
+}
+
+// What an audit row recorded about one chunk's document when the tier was decided: "approved · review 2027-05-25".
+// Rows written before governance was read per question (P1.1) don't record it, and get "".
+export function chunkGovernance(chunk) {
+  if (!("approved" in chunk)) {
+    return "";
+  }
+  const approval = chunk.approved === true ? "approved" : "unapproved";
+  const review = chunk.review_date ? "review " + chunk.review_date : "no review date";
+  return approval + " · " + review;
+}

@@ -1,33 +1,34 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Nav from "./Nav";
 import WakeNotice from "./WakeNotice";
+import { callApi } from "./backend";
+import { timingLine } from "./format";
 
 export default function Home() {
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
+  // callApi waits for the backend first, so a question asked while it wakes is sent once it has answered /health.
   async function ask() {
     setLoading(true);
-    const res = await fetch(process.env.NEXT_PUBLIC_API_URL + "/query", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: question }),
-    });
-    const data = await res.json();
-    setResult(data);
-    setLoading(false);
+    setError("");
+    setResult(null);
+    try {
+      setResult(await callApi("/query", { method: "POST", json: { question: question } }));
+    } catch (failure) {
+      setError(failure.message); // the model's 503 and every 500 come with the API's own words
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
     <main className="p-8 max-w-3xl">
-      <nav className="mb-6 flex gap-4 text-sm">
-        <Link href="/" className="underline">Query</Link>
-        <Link href="/documents" className="underline">Documents</Link>
-        <Link href="/audit" className="underline">Audit</Link>
-      </nav>
+      <Nav />
 
       <WakeNotice />
 
@@ -42,14 +43,17 @@ export default function Home() {
           placeholder="Ask a compliance question"
         />
         <button
-          className="bg-black text-white px-4 py-2 rounded"
+          className="bg-black text-white px-4 py-2 rounded disabled:bg-gray-400 dark:bg-white dark:text-black dark:disabled:bg-gray-700 dark:disabled:text-gray-400"
           onClick={ask}
+          disabled={!question.trim() || loading}
         >
           Ask
         </button>
       </div>
 
       {loading && <p className="mt-4">Thinking...</p>}
+
+      {error && <p className="mt-4 text-sm text-red-700 dark:text-red-400">{error}</p>}
 
       {result && (
         <div className="mt-6">
@@ -69,7 +73,16 @@ export default function Home() {
             </ul>
           )}
 
-          <p className="mt-4 whitespace-pre-wrap">{result.answer}</p>
+          {result.refused ? (
+            // The system declined: what it says is why there's no answer, not an answer
+            <p className="mt-4 rounded border border-gray-300 bg-gray-100 px-3 py-2 text-gray-800">
+              <span className="font-bold">No answer.</span> {result.answer}
+            </p>
+          ) : (
+            <p className="mt-4 whitespace-pre-wrap">{result.answer}</p>
+          )}
+
+          {result.timings_ms && <p className="mt-3 text-xs text-gray-500">{timingLine(result.timings_ms)}</p>}
         </div>
       )}
     </main>
