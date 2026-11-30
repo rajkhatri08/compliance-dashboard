@@ -157,7 +157,7 @@ test("each kind of request has its own time limit", () => {
   assert.equal(timeoutFor("GET", "/documents"), 30_000);
   assert.equal(timeoutFor("GET", "/governance-events?filename=a.txt"), 30_000);
   assert.equal(timeoutFor("POST", "/query"), 90_000);
-  for (const action of ["approve", "unapprove", "retire"]) {
+  for (const action of ["approve", "unapprove", "retire", "doc-type"]) {
     assert.equal(timeoutFor("POST", "/documents/a.txt/" + action), 60_000);
   }
   assert.equal(timeoutFor("POST", "/documents/a.txt/reinstate"), 600_000);

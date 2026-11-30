@@ -32,8 +32,9 @@ export default function Audit() {
     { tier: "BRONZE", count: counts.BRONZE, fill: "#c2410c" },
   ];
 
+  // The page's frame, and so its width, comes from app/layout.js, as every page's does
   return (
-    <main className="p-8 max-w-4xl">
+    <>
       <Nav />
 
       <WakeNotice />
@@ -93,7 +94,8 @@ export default function Audit() {
             {e.answer && (
               <details className="mt-2 text-sm">
                 <summary className="cursor-pointer text-gray-600">Answer and sources</summary>
-                <div className="mt-1">
+                {/* At the Query page's reading width, max-w-prose: about 75 characters a line */}
+                <div className="mt-1 max-w-prose">
                   <Markdown text={e.answer} />
                 </div>
                 {e.chunks && e.chunks.length > 0 && (
@@ -112,6 +114,6 @@ export default function Audit() {
           </div>
         ))}
       </div>
-    </main>
+    </>
   );
 }

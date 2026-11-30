@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { chunkGovernance, eventSummary, readableTime, stateLabel, timingLine, uncertainOutcome } from "../app/format.js";
+import {
+  chunkGovernance, docTypeLabel, eventSummary, readableTime, stateLabel, timingLine, uncertainOutcome,
+} from "../app/format.js";
 
 process.env.TZ = "Asia/Kolkata"; // the times below are read as a viewer in India (UTC+5:30) would see them
 
@@ -34,6 +36,34 @@ test("each kind of change reads as who did what, and the state before and after"
 test("a change that changed nothing still reads as recorded", () => {
   assert.equal(eventSummary({ actor: "raj", action: "approve", before: APPROVED, after: APPROVED }),
     "raj · approve: approved → approved");
+});
+
+test("a document's type reads in words, and anything else as a dash", () => {
+  assert.equal(docTypeLabel("regulation"), "regulation");
+  assert.equal(docTypeLabel("internal_policy"), "internal policy");
+  assert.equal(docTypeLabel(undefined), "—");
+});
+
+const APPROVED_POLICY = { ...APPROVED, doc_type: "internal_policy" };
+
+test("a change of type that keeps the approval reads as the type before and after", () => {
+  // The migration's promotion of the GDPR text kept its approval; a demotion always does
+  assert.equal(eventSummary({ actor: "migration 0006", action: "set_doc_type", before: APPROVED_POLICY,
+    after: { ...APPROVED, doc_type: "regulation" } }), "migration 0006 · set type: internal policy → regulation");
+  assert.equal(eventSummary({ actor: "raj", action: "set_doc_type", before: { ...APPROVED, doc_type: "regulation" },
+    after: APPROVED_POLICY }), "raj · set type: regulation → internal policy");
+});
+
+test("a promotion to regulation reads with the approval it revoked", () => {
+  assert.equal(eventSummary({ actor: "raj", action: "set_doc_type", before: APPROVED_POLICY,
+    after: { ...UNAPPROVED, doc_type: "regulation" } }),
+    "raj · set type: internal policy → regulation, approved → unapproved");
+});
+
+test("from P2.1 every event carries the type, and an approval still reads as an approval", () => {
+  const before = { ...UNAPPROVED, doc_type: "regulation" };
+  const after = { ...APPROVED, doc_type: "regulation" };
+  assert.equal(eventSummary({ actor: "raj", action: "approve", before, after }), "raj · approve: unapproved → approved");
 });
 
 test("only an approval that is exactly true reads as approved", () => {

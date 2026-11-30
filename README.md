@@ -14,10 +14,10 @@ Frontend for [Source-Governed RAG](https://github.com/rajkhatri08/source-governe
 
 Try: *"how long do we have to report a data breach"* — the corpus contains three sources that disagree, and the governance layer flags which ones shouldn't be trusted.
 
-**Documents** — Inventory of documents showing owner, version, review date and computed governance status, in upload order.
-- **History, for everyone:** each document's governance history, saying who approved, revoked, retired or reinstated it, and when.
-- **Uploads, for everyone,** and always unapproved.
-- **Reviewers only:** approving, revoking, retiring and reinstating, each written through to Postgres.
+**Documents** — Inventory of documents showing type (regulation or internal policy), owner, version, review date and computed governance status, in upload order.
+- **History, for everyone:** each document's governance history, saying who approved, revoked, retired or reinstated it, or changed its type, and when.
+- **Uploads, for everyone,** and always unapproved. The uploader picks the type; internal policy is the default.
+- **Reviewers only:** approving, revoking, retiring, reinstating and changing a document's type, each written through to Postgres. Making a document a regulation revokes its approval, so it needs approving again; making it an internal policy keeps it.
 
 **Audit** — Every query recorded with its time (in your own time zone), tier, reason, top retrieval distance and warnings, newest first, with a bar chart showing the tier distribution across all logged queries. Each answer, formatted as on the Query page, lists the exact chunks it used, with their documents' approval and review date as they were when the tier was decided.
 

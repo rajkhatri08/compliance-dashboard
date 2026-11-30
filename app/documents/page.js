@@ -4,7 +4,7 @@ import { Fragment, useState, useEffect } from "react";
 import Nav from "../Nav";
 import WakeNotice from "../WakeNotice";
 import { callApi } from "../backend";
-import { eventSummary, readableTime, uncertainOutcome } from "../format";
+import { docTypeLabel, eventSummary, readableTime, uncertainOutcome } from "../format";
 import { signOut, useReviewer } from "../reviewer";
 
 // Two of the API's limits (upload.py). The API checks them again: they are checked here only so that a
@@ -27,7 +27,16 @@ const TOKEN_REFUSED =
   "The API refused your reviewer token, so you've been signed out. Sign in as a reviewer again.";
 
 // What the row shows while its change is being made.
-const IN_PROGRESS = { approve: "Approving…", unapprove: "Revoking…", retire: "Retiring…", reinstate: "Reinstating…" };
+const IN_PROGRESS = {
+  approve: "Approving…", unapprove: "Revoking…", retire: "Retiring…", reinstate: "Reinstating…",
+  "doc-type": "Changing type…",
+};
+
+// The table's cells. The right padding keeps the columns apart. A heading, a type, a date or a status stays on one
+// line; a document's name, owner and version can wrap when the window is narrow, and the other cells in that row then
+// line up with their first line (align-baseline on the row).
+const CELL = "py-2 pr-6";
+const ONE_LINE_CELL = "py-2 pr-6 whitespace-nowrap";
 
 // What's wrong with the file, in the API's own words, or "" if it can be sent.
 function fileProblem(file) {
@@ -76,6 +85,7 @@ export default function Documents() {
   const [owner, setOwner] = useState("");
   const [version, setVersion] = useState("");
   const [reviewDate, setReviewDate] = useState("");
+  const [docType, setDocType] = useState("internal_policy"); // the upload's type: regulation or internal_policy
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState("");
   const [uploadError, setUploadError] = useState("");
@@ -128,18 +138,23 @@ export default function Documents() {
     setHistoryFor(historyFor === filename ? "" : filename);
   }
 
-  // Approve, unapprove, retire or reinstate, with the reviewer's token. One change at a time; afterwards the list and
-  // any open history are fetched again, so they show what the API holds now, whether the change worked or not.
-  async function change(filename, action) {
+  // Approve, unapprove, retire, reinstate or (P2.1) change the type, with the reviewer's token; `json` is the change's
+  // body, which only the type change has. One change at a time; afterwards the list and any open history are fetched
+  // again, so they show what the API holds now, whether the change worked or not.
+  async function change(filename, action, json) {
     setPending({ filename, action });
     setChangeMessage("");
     setChangeError("");
     try {
       const result = await callApi("/documents/" + encodeURIComponent(filename) + "/" + action,
-        { method: "POST", token: reviewer.token });
+        { method: "POST", token: reviewer.token, json });
       if (action === "reinstate") {
         setChangeMessage("Reinstated " + filename + ": " + result.chunks + " chunks searchable again. It's " +
           "unapproved, so answers drawn from it are BRONZE until a reviewer approves it.");
+      }
+      if (action === "doc-type" && result.doc_type === "regulation" && result.approved !== true) {
+        setChangeMessage(filename + " is now a regulation. It's unapproved, so answers drawn from it are BRONZE " +
+          "until a reviewer approves it as a regulation.");
       }
     } catch (failure) {
       if (failure.status === 401) {
@@ -176,6 +191,21 @@ export default function Documents() {
     }
   }
 
+  // A document's type, regulation or internal policy, changed by a reviewer (P2.1). From Phase 2, a regulation sets the
+  // floor that internal policies are checked against, so the API revokes the approval of a document made one.
+  function changeType(filename, docType) {
+    const consequence = docType === "regulation"
+      ? "a regulation?\n\nA regulation sets the floor that internal policies are checked against, so it needs " +
+        "approving again: it will be unapproved, and answers drawn from it are BRONZE until a reviewer approves it."
+      : "an internal policy?\n\nIts approval stays as it is.";
+    const confirmed = window.confirm(
+      "Make " + filename + " " + consequence + " The change is recorded in its history."
+    );
+    if (confirmed) {
+      change(filename, "doc-type", { doc_type: docType });
+    }
+  }
+
   function chooseFile(event) {
     const chosen = event.target.files[0] || null;
     event.target.value = ""; // so that choosing the same file again still counts as a choice
@@ -194,6 +224,7 @@ export default function Documents() {
     form.append("owner", owner);
     form.append("version", version);
     form.append("review_date", reviewDate);
+    form.append("doc_type", docType);
 
     try {
       await callApi("/upload", { method: "POST", form: form });
@@ -208,14 +239,16 @@ export default function Documents() {
     setOwner("");
     setVersion("");
     setReviewDate("");
+    setDocType("internal_policy");
     setUploadMessage(UPLOADED);
     setReloads((count) => count + 1);
   }
 
-  const columns = reviewer ? 7 : 6; // the history row spans them all
+  const columns = reviewer ? 8 : 7; // the history row spans them all
 
+  // The page's frame, and so its width, comes from app/layout.js, as every page's does
   return (
-    <main className="p-8 max-w-4xl">
+    <>
       <Nav />
 
       <WakeNotice />
@@ -223,7 +256,7 @@ export default function Documents() {
       <h1 className="text-2xl font-bold">Document Inventory</h1>
       {!reviewer && (
         <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-          Sign in as a reviewer to approve, revoke, retire or reinstate documents.
+          Sign in as a reviewer to approve, revoke, retire or reinstate documents, or change their type.
         </p>
       )}
 
@@ -241,84 +274,100 @@ export default function Documents() {
       {changeError && <p className="mt-4 text-sm text-red-700 dark:text-red-400">{changeError}</p>}
 
       {docs !== null && docs.length > 0 && (
-        <table className="mt-6 w-full text-sm">
-          <thead>
-            <tr className="text-left border-b">
-              <th className="py-2">Document</th>
-              <th>Owner</th>
-              <th>Version</th>
-              <th>Review date</th>
-              <th>Status</th>
-              <th>History</th>
-              {reviewer && <th>Action</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {docs.map((d) => (
-              <Fragment key={d.filename}>
-                <tr className={d.retired ? "border-b text-gray-400" : "border-b"}>
-                  <td className="py-2">{d.filename}</td>
-                  <td>{d.owner}</td>
-                  <td>{d.version}</td>
-                  <td>{d.review_date}</td>
-                  <td>
-                    {d.retired && <span className="text-gray-500">RETIRED</span>}
-                    {!d.retired && !d.approved && <span className="text-orange-700">UNAPPROVED</span>}
-                    {!d.retired && !d.approved && d.expired && <span>{" · "}</span>}
-                    {!d.retired && d.expired && <span className="text-red-700">EXPIRED</span>}
-                    {!d.retired && d.approved && !d.expired && <span className="text-green-700">CURRENT</span>}
-                  </td>
-                  <td>
-                    <button className="text-xs underline" onClick={() => toggleHistory(d.filename)}>
-                      {historyFor === d.filename ? "Hide" : "Show"}
-                    </button>
-                  </td>
-                  {reviewer && (
-                    <td>
-                      {pending && pending.filename === d.filename && (
-                        <span className="text-xs text-gray-500">{IN_PROGRESS[pending.action]}</span>
-                      )}
-                      {!(pending && pending.filename === d.filename) && !d.retired && (
-                        <>
-                          <button
-                            className="text-xs underline disabled:no-underline disabled:text-gray-400"
-                            disabled={pending !== null}
-                            onClick={() => change(d.filename, d.approved ? "unapprove" : "approve")}
-                          >
-                            {d.approved ? "Revoke" : "Approve"}
-                          </button>
-                          <button
-                            className="text-xs underline ml-3 text-gray-500 disabled:no-underline disabled:text-gray-400"
-                            disabled={pending !== null}
-                            onClick={() => retire(d.filename)}
-                          >
-                            Retire
-                          </button>
-                        </>
-                      )}
-                      {!(pending && pending.filename === d.filename) && d.retired && (
-                        <button
-                          className="text-xs underline text-gray-500 disabled:no-underline disabled:text-gray-400"
-                          disabled={pending !== null}
-                          onClick={() => reinstate(d.filename)}
-                        >
-                          Reinstate
-                        </button>
-                      )}
+        // On a window too narrow for the table, it scrolls sideways in this box rather than squeezing its columns
+        <div className="mt-6 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left border-b">
+                <th className={ONE_LINE_CELL}>Document</th>
+                <th className={ONE_LINE_CELL}>Type</th>
+                <th className={ONE_LINE_CELL}>Owner</th>
+                <th className={ONE_LINE_CELL}>Version</th>
+                <th className={ONE_LINE_CELL}>Review date</th>
+                <th className={ONE_LINE_CELL}>Status</th>
+                <th className={ONE_LINE_CELL}>History</th>
+                {reviewer && <th className={ONE_LINE_CELL}>Action</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {docs.map((d) => (
+                <Fragment key={d.filename}>
+                  <tr className={d.retired ? "border-b align-baseline text-gray-400" : "border-b align-baseline"}>
+                    <td className={CELL}>{d.filename}</td>
+                    <td className={ONE_LINE_CELL}>{docTypeLabel(d.doc_type)}</td>
+                    <td className={CELL}>{d.owner}</td>
+                    <td className={CELL}>{d.version}</td>
+                    <td className={ONE_LINE_CELL}>{d.review_date}</td>
+                    <td className={ONE_LINE_CELL}>
+                      {d.retired && <span className="text-gray-500">RETIRED</span>}
+                      {!d.retired && !d.approved && <span className="text-orange-700">UNAPPROVED</span>}
+                      {!d.retired && !d.approved && d.expired && <span>{" · "}</span>}
+                      {!d.retired && d.expired && <span className="text-red-700">EXPIRED</span>}
+                      {!d.retired && d.approved && !d.expired && <span className="text-green-700">CURRENT</span>}
                     </td>
-                  )}
-                </tr>
-                {historyFor === d.filename && (
-                  <tr className="border-b">
-                    <td colSpan={columns} className="pb-3 pl-4 text-xs text-gray-600 dark:text-gray-400">
-                      <HistoryPanel history={history && history.filename === d.filename ? history : null} />
+                    <td className={CELL}>
+                      <button className="text-xs underline" onClick={() => toggleHistory(d.filename)}>
+                        {historyFor === d.filename ? "Hide" : "Show"}
+                      </button>
                     </td>
+                    {reviewer && (
+                      <td className={CELL}>
+                        {pending && pending.filename === d.filename && (
+                          <span className="text-xs text-gray-500">{IN_PROGRESS[pending.action]}</span>
+                        )}
+                        {!(pending && pending.filename === d.filename) && !d.retired && (
+                          // One line when there's room; on a narrow window they wrap with even gaps, never mid-label.
+                          // Approve is wider than Revoke, so the first button has a minimum width: the buttons after it
+                          // then start at the same place on every row.
+                          <div className="flex flex-wrap gap-x-4 gap-y-1">
+                            <button
+                              className="min-w-12 text-left text-xs underline whitespace-nowrap disabled:no-underline disabled:text-gray-400"
+                              disabled={pending !== null}
+                              onClick={() => change(d.filename, d.approved ? "unapprove" : "approve")}
+                            >
+                              {d.approved ? "Revoke" : "Approve"}
+                            </button>
+                            <button
+                              className="text-xs underline whitespace-nowrap text-gray-500 disabled:no-underline disabled:text-gray-400"
+                              disabled={pending !== null}
+                              onClick={() => retire(d.filename)}
+                            >
+                              Retire
+                            </button>
+                            <button
+                              className="text-xs underline whitespace-nowrap text-gray-500 disabled:no-underline disabled:text-gray-400"
+                              disabled={pending !== null}
+                              onClick={() => changeType(d.filename,
+                                d.doc_type === "regulation" ? "internal_policy" : "regulation")}
+                            >
+                              {d.doc_type === "regulation" ? "Set as internal policy" : "Set as regulation"}
+                            </button>
+                          </div>
+                        )}
+                        {!(pending && pending.filename === d.filename) && d.retired && (
+                          <button
+                            className="text-xs underline text-gray-500 disabled:no-underline disabled:text-gray-400"
+                            disabled={pending !== null}
+                            onClick={() => reinstate(d.filename)}
+                          >
+                            Reinstate
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
-                )}
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
+                  {historyFor === d.filename && (
+                    <tr className="border-b">
+                      <td colSpan={columns} className="pb-3 pl-4 text-xs text-gray-600 dark:text-gray-400">
+                        <HistoryPanel history={history && history.filename === d.filename ? history : null} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       <div className="mt-10 border-t pt-6">
@@ -367,6 +416,16 @@ export default function Documents() {
             disabled={uploading}
             onChange={(e) => setReviewDate(e.target.value)}
           />
+          <select
+            className="border rounded px-3 py-2 text-sm"
+            aria-label="Document type"
+            value={docType}
+            disabled={uploading}
+            onChange={(e) => setDocType(e.target.value)}
+          >
+            <option value="internal_policy">Internal policy</option>
+            <option value="regulation">Regulation</option>
+          </select>
 
           <button
             className="bg-black text-white px-4 py-2 rounded text-sm disabled:bg-gray-400 dark:bg-white dark:text-black dark:disabled:bg-gray-700 dark:disabled:text-gray-400"
@@ -385,6 +444,6 @@ export default function Documents() {
           {uploadError && <p className="text-sm text-red-700 dark:text-red-400">{uploadError}</p>}
         </div>
       </div>
-    </main>
+    </>
   );
 }

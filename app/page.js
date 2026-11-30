@@ -27,68 +27,73 @@ export default function Home() {
     }
   }
 
+  // The page's frame, and so its width, comes from app/layout.js, as every page's does
   return (
-    <main className="p-8 max-w-3xl">
+    <>
       <Nav />
 
       <WakeNotice />
 
-      <h1 className="text-2xl font-bold">Source-Governed RAG</h1>
-      <p className="mt-2 text-gray-600">Compliance document intelligence</p>
+      {/* A reading column, max-w-prose (65ch: 65 of the page's Arial "0"s): about 75 characters of an answer a line
+          (a median of 73 over the recorded answers, measured). The question box lines up with it. */}
+      <div className="max-w-prose">
+        <h1 className="text-2xl font-bold">Source-Governed RAG</h1>
+        <p className="mt-2 text-gray-600">Compliance document intelligence</p>
 
-      <div className="mt-6 flex gap-2">
-        <input
-          className="flex-1 border rounded px-3 py-2"
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask a compliance question"
-        />
-        <button
-          className="bg-black text-white px-4 py-2 rounded disabled:bg-gray-400 dark:bg-white dark:text-black dark:disabled:bg-gray-700 dark:disabled:text-gray-400"
-          onClick={ask}
-          disabled={!question.trim() || loading}
-        >
-          Ask
-        </button>
-      </div>
-
-      {loading && <p className="mt-4">Thinking...</p>}
-
-      {error && <p className="mt-4 text-sm text-red-700 dark:text-red-400">{error}</p>}
-
-      {result && (
-        <div className="mt-6">
-          <span className={
-            result.tier === "GOLD" ? "px-3 py-1 rounded text-sm font-bold bg-yellow-100 text-yellow-800" :
-            result.tier === "SILVER" ? "px-3 py-1 rounded text-sm font-bold bg-gray-200 text-gray-800" :
-            "px-3 py-1 rounded text-sm font-bold bg-orange-100 text-orange-800"
-          }>
-            {result.tier}
-          </span>
-
-          <p className="mt-2 text-sm text-gray-600">{result.reason}</p>
-
-          {result.warnings.length > 0 && (
-            <ul className="mt-3 text-sm text-red-700">
-              {result.warnings.map((w, i) => <li key={i}>⚠ {w}</li>)}
-            </ul>
-          )}
-
-          {result.refused ? (
-            // The system declined: what it says is why there's no answer, not an answer
-            <p className="mt-4 rounded border border-gray-300 bg-gray-100 px-3 py-2 text-gray-800">
-              <span className="font-bold">No answer.</span> {result.answer}
-            </p>
-          ) : (
-            // The model's Markdown, drawn without links, images or HTML (app/markdown.js)
-            <div className="mt-4">
-              <Markdown text={result.answer} />
-            </div>
-          )}
-
-          {result.timings_ms && <p className="mt-3 text-xs text-gray-500">{timingLine(result.timings_ms)}</p>}
+        <div className="mt-6 flex gap-2">
+          <input
+            className="flex-1 border rounded px-3 py-2"
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            placeholder="Ask a compliance question"
+          />
+          <button
+            className="bg-black text-white px-4 py-2 rounded disabled:bg-gray-400 dark:bg-white dark:text-black dark:disabled:bg-gray-700 dark:disabled:text-gray-400"
+            onClick={ask}
+            disabled={!question.trim() || loading}
+          >
+            Ask
+          </button>
         </div>
-      )}
-    </main>
+
+        {loading && <p className="mt-4">Thinking...</p>}
+
+        {error && <p className="mt-4 text-sm text-red-700 dark:text-red-400">{error}</p>}
+
+        {result && (
+          <div className="mt-6">
+            <span className={
+              result.tier === "GOLD" ? "px-3 py-1 rounded text-sm font-bold bg-yellow-100 text-yellow-800" :
+              result.tier === "SILVER" ? "px-3 py-1 rounded text-sm font-bold bg-gray-200 text-gray-800" :
+              "px-3 py-1 rounded text-sm font-bold bg-orange-100 text-orange-800"
+            }>
+              {result.tier}
+            </span>
+
+            <p className="mt-2 text-sm text-gray-600">{result.reason}</p>
+
+            {result.warnings.length > 0 && (
+              <ul className="mt-3 text-sm text-red-700">
+                {result.warnings.map((w, i) => <li key={i}>⚠ {w}</li>)}
+              </ul>
+            )}
+
+            {result.refused ? (
+              // The system declined: what it says is why there's no answer, not an answer
+              <p className="mt-4 rounded border border-gray-300 bg-gray-100 px-3 py-2 text-gray-800">
+                <span className="font-bold">No answer.</span> {result.answer}
+              </p>
+            ) : (
+              // The model's Markdown, drawn without links, images or HTML (app/markdown.js)
+              <div className="mt-4">
+                <Markdown text={result.answer} />
+              </div>
+            )}
+
+            {result.timings_ms && <p className="mt-3 text-xs text-gray-500">{timingLine(result.timings_ms)}</p>}
+          </div>
+        )}
+      </div>
+    </>
   );
 }

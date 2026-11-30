@@ -31,9 +31,25 @@ export function stateLabel(state) {
   return state.approved === true ? "approved" : "unapproved";
 }
 
-// One governance event as a line: "raj · approve: unapproved → approved". A change that changed nothing (approving an
-// approved document) is recorded too, and reads "approved → approved".
+// A document's type (P2.1) in words: "regulation" or "internal policy", and "—" for anything else.
+export function docTypeLabel(docType) {
+  if (docType === "regulation") {
+    return "regulation";
+  }
+  return docType === "internal_policy" ? "internal policy" : "—";
+}
+
+// One governance event as a line: "raj · approve: unapproved → approved", or, for a change of type (P2.1),
+// "raj · set type: internal policy → regulation", followed by ", approved → unapproved" when the change revoked the
+// approval, as a promotion to regulation does. A change that changed nothing (approving an approved document) is
+// recorded too, and reads "approved → approved". Events from before P2.1 have no type, and need none here.
 export function eventSummary(event) {
+  if (event.action === "set_doc_type") {
+    const line = event.actor + " · set type: " + docTypeLabel(event.before.doc_type) + " → " +
+      docTypeLabel(event.after.doc_type);
+    const [before, after] = [stateLabel(event.before), stateLabel(event.after)];
+    return before === after ? line : line + ", " + before + " → " + after;
+  }
   return event.actor + " · " + event.action + ": " + stateLabel(event.before) + " → " + stateLabel(event.after);
 }
 
