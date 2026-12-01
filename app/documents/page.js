@@ -15,8 +15,9 @@ const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 const EXTENSIONS = [".pdf", ".txt"];
 
 const DATA_NOTICE =
-  "Demo system: don't upload confidential documents. The text is stored in a hosted database, " +
-  "and the passages relevant to a question are sent to Google's Gemini API.";
+  "Demo system: don't upload confidential documents. The text is stored in a hosted database. " +
+  "The whole document is sent to Google's Gemini API once, at upload, to list its obligations, " +
+  "and the passages relevant to each question are sent with that question.";
 const UPLOADED =
   "Uploaded and searchable. It's unapproved, so answers drawn from it are BRONZE until a reviewer approves it.";
 const CHECK_THE_LIST = "Reload this page in a few minutes: if the document is listed, it was saved; if not, try again.";
