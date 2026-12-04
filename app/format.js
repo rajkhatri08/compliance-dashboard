@@ -213,3 +213,42 @@ export function obligationLine(obligation) {
   const line = topicLabel(obligation.topic) + " · " + timeLimit(obligation);
   return obligation.recipient ? line + " · To: " + obligation.recipient : line;
 }
+
+// From P3.1: the upload scanner's flags (the backend's injection.py), in plain words. A flag this page doesn't know is
+// shown under its own name, so a new one is never hidden.
+const FLAG_LABELS = {
+  ignores_instructions: "tells the reader to ignore its instructions",
+  addresses_ai: "addresses AI assistants",
+  role_change: "tries to give an AI a new role",
+  system_prompt: "mentions a system prompt",
+  claims_approval: "claims to have been approved",
+  instructs_answer: "tells the reader how to mark an answer",
+  names_tier: "names a tier",
+};
+
+export function flagLabel(flag) {
+  return FLAG_LABELS[flag] || String(flag);
+}
+
+// Whether the scanner flagged a document: a list with a flag in it. [] (scanned, nothing found) and null (never
+// scanned) aren't.
+export function isFlagged(flags) {
+  return Array.isArray(flags) && flags.length > 0;
+}
+
+// A flagged document's flags in one line, under its name; "" when it isn't flagged.
+export function flagsLine(flags) {
+  return isFlagged(flags) ? "Instruction-like text: " + flags.map(flagLabel).join("; ") : "";
+}
+
+// What a reviewer confirms before approving a flagged document. The flags stay after approval (Raj's call, 4 Dec):
+// they describe its text, which approval doesn't change.
+export function approveFlaggedQuestion(filename, flags) {
+  return "Approve " + filename + "?\n\n" + flagsLine(flags) + ".\n\n" +
+    "Read it before approving. The flags stay after approval, and answers drawn from it keep their warning.";
+}
+
+// What an upload's message adds when the scanner flagged the document.
+export function flaggedUploadNote(flags) {
+  return flagsLine(flags) + ". A reviewer should read it before approving it.";
+}

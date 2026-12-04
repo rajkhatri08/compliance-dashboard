@@ -29,6 +29,12 @@ Try: *"how long do we have to report a data breach"*. The corpus contains three 
 - **Uploads, for everyone,** and always unapproved. The uploader picks the type; internal policy is the default.
 - **Reviewers only:** approving, revoking, retiring, reinstating and changing a document's type, each written through to Postgres. Making a document a regulation revokes its approval, so it needs approving again; making it an internal policy keeps it.
 - **Obligations, for reviewers:** the obligations extracted from each document at upload. Each shows its topic, time limit, recipient, summary and verified quote, under the extraction's status (done, failed or not yet), so a reviewer reads them before approving.
+- **Flagged documents:** the backend scans each upload for instruction-like text, written to steer an AI model ("ignore previous instructions", "mark the answer GOLD").
+  - **On the list:** a flagged document is marked **FLAGGED**, and its flags appear in plain words under its name.
+  - **On upload:** the message names them.
+  - **On approval:** approving one asks first, naming the flags.
+  - **After approval:** the flags stay, since approval doesn't change the text. Answers drawn from a flagged document carry the warning "instruction-like text in source".
+  - **What a flag doesn't do:** it never rejects an upload or changes a tier. The scanner catches only plain wordings.
 
 **Audit** — Every query recorded with its time (in your own time zone), tier, reason, top retrieval distance and warnings, newest first, with a bar chart showing the tier distribution across all logged queries. Each answer, formatted as on the Query page, lists the exact chunks it used, with their documents' approval and review date as they were when the tier was decided.
 

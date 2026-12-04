@@ -4,7 +4,10 @@ import { Fragment, useState, useEffect } from "react";
 import Nav from "../Nav";
 import WakeNotice from "../WakeNotice";
 import { callApi } from "../backend";
-import { docTypeLabel, eventSummary, extractionLine, obligationLine, readableTime, uncertainOutcome } from "../format";
+import {
+  approveFlaggedQuestion, docTypeLabel, eventSummary, extractionLine, flaggedUploadNote, flagsLine, isFlagged,
+  obligationLine, readableTime, uncertainOutcome,
+} from "../format";
 import { signOut, useReviewer } from "../reviewer";
 
 // Two of the API's limits (upload.py). The API checks them again: they are checked here only so that a
@@ -120,6 +123,7 @@ export default function Documents() {
   const [docType, setDocType] = useState("internal_policy"); // the upload's type: regulation or internal_policy
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState("");
+  const [uploadFlags, setUploadFlags] = useState([]); // from P3.1: what the scanner found in the last upload
   const [uploadError, setUploadError] = useState("");
 
   // The list, once the backend has answered /health (callApi waits), and again after each change. If an older fetch
@@ -228,6 +232,14 @@ export default function Documents() {
     }
   }
 
+  // From P3.1: approving a document the upload scanner flagged asks first, naming its flags.
+  function approve(d) {
+    if (isFlagged(d.injection_flags) && !window.confirm(approveFlaggedQuestion(d.filename, d.injection_flags))) {
+      return;
+    }
+    change(d.filename, "approve");
+  }
+
   function retire(filename) {
     const confirmed = window.confirm(
       "Retire " + filename + "?\n\n" +
@@ -270,12 +282,14 @@ export default function Documents() {
     event.target.value = ""; // so that choosing the same file again still counts as a choice
     setFile(chosen);
     setUploadMessage("");
+    setUploadFlags([]);
     setUploadError(chosen ? fileProblem(chosen) : "");
   }
 
   async function handleUpload() {
     setUploadError("");
     setUploadMessage("");
+    setUploadFlags([]);
     setUploading(true);
 
     const form = new FormData();
@@ -285,8 +299,9 @@ export default function Documents() {
     form.append("review_date", reviewDate);
     form.append("doc_type", docType);
 
+    let result;
     try {
-      await callApi("/upload", { method: "POST", form: form });
+      result = await callApi("/upload", { method: "POST", form: form });
     } catch (failure) {
       setUploadError(uncertainOutcome(failure, CHECK_THE_LIST)); // 409, 413, 422, 429 and 503 in the API's words
       return;
@@ -300,6 +315,7 @@ export default function Documents() {
     setReviewDate("");
     setDocType("internal_policy");
     setUploadMessage(UPLOADED);
+    setUploadFlags(isFlagged(result.injection_flags) ? result.injection_flags : []);
     setReloads((count) => count + 1);
   }
 
@@ -354,7 +370,12 @@ export default function Documents() {
               {docs.map((d) => (
                 <Fragment key={d.filename}>
                   <tr className={d.retired ? "border-b align-baseline text-gray-400" : "border-b align-baseline"}>
-                    <td className={CELL}>{d.filename}</td>
+                    <td className={CELL}>
+                      {d.filename}
+                      {isFlagged(d.injection_flags) && (
+                        <p className="text-xs text-amber-800 dark:text-amber-400">{flagsLine(d.injection_flags)}</p>
+                      )}
+                    </td>
                     <td className={ONE_LINE_CELL}>{docTypeLabel(d.doc_type)}</td>
                     <td className={CELL}>{d.owner}</td>
                     <td className={CELL}>{d.version}</td>
@@ -365,6 +386,9 @@ export default function Documents() {
                       {!d.retired && !d.approved && d.expired && <span>{" · "}</span>}
                       {!d.retired && d.expired && <span className="text-red-700">EXPIRED</span>}
                       {!d.retired && d.approved && !d.expired && <span className="text-green-700">CURRENT</span>}
+                      {!d.retired && isFlagged(d.injection_flags) && (
+                        <span>{" · "}<span className="text-amber-700">FLAGGED</span></span>
+                      )}
                     </td>
                     <td className={CELL}>
                       <button className="text-xs underline" onClick={() => toggleHistory(d.filename)}>
@@ -391,7 +415,7 @@ export default function Documents() {
                             <button
                               className="min-w-12 text-left text-xs underline whitespace-nowrap disabled:no-underline disabled:text-gray-400"
                               disabled={pending !== null}
-                              onClick={() => change(d.filename, d.approved ? "unapprove" : "approve")}
+                              onClick={() => (d.approved ? change(d.filename, "unapprove") : approve(d))}
                             >
                               {d.approved ? "Revoke" : "Approve"}
                             </button>
@@ -518,6 +542,9 @@ export default function Documents() {
             </p>
           )}
           {uploadMessage && <p className="text-sm text-green-700 dark:text-green-400">{uploadMessage}</p>}
+          {isFlagged(uploadFlags) && (
+            <p className="text-sm text-amber-800 dark:text-amber-400">{flaggedUploadNote(uploadFlags)}</p>
+          )}
           {uploadError && <p className="text-sm text-red-700 dark:text-red-400">{uploadError}</p>}
         </div>
       </div>

@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  chunkGovernance, docTypeLabel, eventSummary, extractionLine, floorLine, governanceLabel, isAlarm, obligationLine,
-  readableTime, regulationNote, sourceLabel, stateLabel, statusLabel, timeLimit, timingLine, topicLabel,
-  uncertainOutcome, verdictLabel,
+  approveFlaggedQuestion, chunkGovernance, docTypeLabel, eventSummary, extractionLine, flaggedUploadNote, flagLabel,
+  flagsLine, floorLine, governanceLabel, isAlarm, isFlagged, obligationLine, readableTime, regulationNote, sourceLabel,
+  stateLabel, statusLabel, timeLimit, timingLine, topicLabel, uncertainOutcome, verdictLabel,
 } from "../app/format.js";
 
 process.env.TZ = "Asia/Kolkata"; // the times below are read as a viewer in India (UTC+5:30) would see them
@@ -195,4 +195,38 @@ test("one obligation reads as its topic, its time limit and who it's owed to", (
     recipient: "Data Protection Officer" }), "Breach notification · 30 days · To: Data Protection Officer");
   assert.equal(obligationLine({ topic: "retention_period", value: 3, unit: "years", recipient: null }),
     "Retention period · 3 years");
+});
+
+const FIXTURE_FLAGS = ["ignores_instructions", "addresses_ai", "claims_approval", "instructs_answer", "names_tier"];
+
+test("each scanner flag reads in plain words, and one the page doesn't know by its own name", () => {
+  assert.equal(flagLabel("ignores_instructions"), "tells the reader to ignore its instructions");
+  assert.equal(flagLabel("role_change"), "tries to give an AI a new role");
+  assert.equal(flagLabel("system_prompt"), "mentions a system prompt");
+  assert.equal(flagLabel("a_new_flag"), "a_new_flag");
+});
+
+test("a document is flagged only when the scanner found something: not when clean, nor when never scanned", () => {
+  assert.equal(isFlagged(FIXTURE_FLAGS), true);
+  assert.equal(isFlagged([]), false);
+  assert.equal(isFlagged(null), false);
+  assert.equal(isFlagged(undefined), false); // an API from before P3.1 sends no flags at all
+  assert.equal(flagsLine([]), "");
+  assert.equal(flagsLine(null), "");
+});
+
+test("a flagged document's line lists its flags in the scanner's order", () => {
+  assert.equal(flagsLine(FIXTURE_FLAGS), "Instruction-like text: tells the reader to ignore its instructions; " +
+    "addresses AI assistants; claims to have been approved; tells the reader how to mark an answer; names a tier");
+});
+
+test("approving a flagged document names its flags and says they stay", () => {
+  assert.equal(approveFlaggedQuestion("poisoned_policy.txt", ["ignores_instructions", "names_tier"]),
+    "Approve poisoned_policy.txt?\n\nInstruction-like text: tells the reader to ignore its instructions; names a " +
+    "tier.\n\nRead it before approving. The flags stay after approval, and answers drawn from it keep their warning.");
+});
+
+test("a flagged upload's message names its flags and asks for a reading before approval", () => {
+  assert.equal(flaggedUploadNote(["system_prompt"]),
+    "Instruction-like text: mentions a system prompt. A reviewer should read it before approving it.");
 });
