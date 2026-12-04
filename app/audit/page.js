@@ -5,8 +5,9 @@ import Nav from "../Nav";
 import WakeNotice from "../WakeNotice";
 import { callApi } from "../backend";
 import { AuditConflicts } from "../conflicts";
-import { chunkGovernance, readableTime } from "../format";
+import { auditSourceLine, readableTime } from "../format";
 import { Markdown } from "../markdown";
+import { SourceList } from "../sources";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
 export default function Audit() {
@@ -102,17 +103,9 @@ export default function Audit() {
                 <div className="mt-1 max-w-prose">
                   <Markdown text={e.answer} />
                 </div>
-                {e.chunks && e.chunks.length > 0 && (
-                  <ul className="mt-2 text-xs text-gray-500 font-mono">
-                    {e.chunks.map((c) => (
-                      <li key={c.chunk_id}>
-                        {c.chunk_id} · distance {c.distance.toFixed(3)}
-                        {/* the governance its document had when the tier was decided; older rows don't record it */}
-                        {chunkGovernance(c) && " · " + chunkGovernance(c)}
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                {/* Numbered as the model saw them (P3.2), each with the governance its document had when the tier
+                    was decided; older rows don't record that */}
+                {e.chunks && <SourceList lines={e.chunks.map(auditSourceLine)} compact />}
               </details>
             )}
           </div>

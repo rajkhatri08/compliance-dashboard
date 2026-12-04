@@ -5,8 +5,9 @@ import Nav from "./Nav";
 import WakeNotice from "./WakeNotice";
 import { callApi } from "./backend";
 import { ConflictPanel } from "./conflicts";
-import { timingLine } from "./format";
+import { querySourceLine, timingLine } from "./format";
 import { Markdown } from "./markdown";
+import { SourceList, TITLE as SOURCES_TITLE } from "./sources";
 
 export default function Home() {
   const [question, setQuestion] = useState("");
@@ -88,6 +89,15 @@ export default function Home() {
               // The model's Markdown, drawn without links, images or HTML (app/markdown.js)
               <div className="mt-4">
                 <Markdown text={result.answer} />
+              </div>
+            )}
+
+            {/* The sources the answer was drawn from (P3.2), numbered as the model saw them: its [2] is the line
+                marked [2]. A refused answer lists them too, since they decided its tier. */}
+            {result.sources.length > 0 && (
+              <div className="mt-4">
+                <p className="text-sm font-semibold text-gray-700 dark:text-gray-300">{SOURCES_TITLE}</p>
+                <SourceList lines={result.sources.map((id, i) => querySourceLine(id, result.distances[i]))} />
               </div>
             )}
 

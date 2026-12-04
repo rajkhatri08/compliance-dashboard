@@ -252,3 +252,30 @@ export function approveFlaggedQuestion(filename, flags) {
 export function flaggedUploadNote(flags) {
   return flagsLine(flags) + ". A reviewer should read it before approving it.";
 }
+
+// From P3.2: the sources an answer was drawn from, numbered as the model saw them. The backend numbers each source in
+// the prompt from 1, in retrieval order, and /query's `sources` and an audit row's `chunks` keep that order, so an
+// answer's [2] (or, from P3.1's prompt, "Source 2") is the second line of the list.
+
+// The number a source is cited by, from its place in the list (0 is the first): "[1]".
+export function citationLabel(index) {
+  return "[" + (index + 1) + "]";
+}
+
+// The document a chunk comes from: its id up to the first "::" ("gdpr_ch3.txt::15::5b4a0e2a5f6c" → "gdpr_ch3.txt").
+// A file name can't hold ":" (the backend's upload checks), so the first "::" ends it.
+export function chunkFile(chunkId) {
+  return chunkId.split("::")[0];
+}
+
+// One source under an answer on the Query page: "poisoned_policy.txt · distance 0.583".
+export function querySourceLine(chunkId, distance) {
+  return chunkFile(chunkId) + " · distance " + distance.toFixed(3);
+}
+
+// One source on the Audit page, as its row recorded it: the chunk id, the distance and, from P1.1, the governance its
+// document had when the tier was decided.
+export function auditSourceLine(chunk) {
+  const governance = chunkGovernance(chunk);
+  return chunk.chunk_id + " · distance " + chunk.distance.toFixed(3) + (governance ? " · " + governance : "");
+}

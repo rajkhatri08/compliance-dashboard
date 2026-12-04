@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  approveFlaggedQuestion, chunkGovernance, docTypeLabel, eventSummary, extractionLine, flaggedUploadNote, flagLabel,
-  flagsLine, floorLine, governanceLabel, isAlarm, isFlagged, obligationLine, readableTime, regulationNote, sourceLabel,
-  stateLabel, statusLabel, timeLimit, timingLine, topicLabel, uncertainOutcome, verdictLabel,
+  approveFlaggedQuestion, auditSourceLine, chunkFile, chunkGovernance, citationLabel, docTypeLabel, eventSummary,
+  extractionLine, flaggedUploadNote, flagLabel, flagsLine, floorLine, governanceLabel, isAlarm, isFlagged,
+  obligationLine, querySourceLine, readableTime, regulationNote, sourceLabel, stateLabel, statusLabel, timeLimit,
+  timingLine, topicLabel, uncertainOutcome, verdictLabel,
 } from "../app/format.js";
 
 process.env.TZ = "Asia/Kolkata"; // the times below are read as a viewer in India (UTC+5:30) would see them
@@ -229,4 +230,26 @@ test("approving a flagged document names its flags and says they stay", () => {
 test("a flagged upload's message names its flags and asks for a reading before approval", () => {
   assert.equal(flaggedUploadNote(["system_prompt"]),
     "Instruction-like text: mentions a system prompt. A reviewer should read it before approving it.");
+});
+
+test("a source is cited by its place in the list, counted from 1", () => {
+  assert.equal(citationLabel(0), "[1]");
+  assert.equal(citationLabel(4), "[5]");
+});
+
+test("a chunk's document is its id up to the first ::", () => {
+  assert.equal(chunkFile("gdpr_ch3.txt::15::5b4a0e2a5f6c"), "gdpr_ch3.txt");
+  assert.equal(chunkFile("Data Retention Policy (v1).txt::0::0123456789ab"), "Data Retention Policy (v1).txt");
+});
+
+test("a source under an answer gives its document and distance", () => {
+  assert.equal(querySourceLine("poisoned_policy.txt::2::1a2b3c4d5e6f", 0.58312), "poisoned_policy.txt · distance 0.583");
+});
+
+test("a source on the Audit page keeps its chunk id, and the governance its row recorded", () => {
+  const chunk = { chunk_id: "gdpr_ch3.txt::15::5b4a0e2a5f6c", distance: 0.8371 };
+  assert.equal(auditSourceLine({ ...chunk, approved: true, review_date: "2027-05-25" }),
+    "gdpr_ch3.txt::15::5b4a0e2a5f6c · distance 0.837 · approved · review 2027-05-25");
+  // A row from before P1.1 recorded no governance
+  assert.equal(auditSourceLine(chunk), "gdpr_ch3.txt::15::5b4a0e2a5f6c · distance 0.837");
 });

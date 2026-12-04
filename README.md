@@ -10,7 +10,7 @@ Frontend for [Source-Governed RAG](https://github.com/rajkhatri08/source-governe
 
 ## Pages
 
-**Query** — Ask a compliance question. Returns the answer with a gold/silver/bronze tier, a stated reason for that tier, and named warnings for any expired or unapproved source that contributed. When the sources don't hold an answer, the page says "No answer" instead of showing one. The answer keeps the model's formatting: paragraphs, lists, bold, italics and inline code. Links, images and HTML in it are shown as plain text, never followed or loaded, since an answer can repeat text from an uploaded document. A small line says how long the answer took, step by step (retrieval, the governance read, the compliance check, the model, the audit write).
+**Query** — Ask a compliance question. Returns the answer with a gold/silver/bronze tier, a stated reason for that tier, and named warnings for any expired or unapproved source that contributed. When the sources don't hold an answer, the page says "No answer" instead of showing one. The answer keeps the model's formatting: paragraphs, lists, bold, italics and inline code. Links, images and HTML in it are shown as plain text, never followed or loaded, since an answer can repeat text from an uploaded document. Under it, the **sources** it was drawn from, numbered as the model saw them, so an answer's [2] is the line marked [2], with its document and distance. A small line says how long the answer took, step by step (retrieval, the governance read, the compliance check, the model, the audit write).
 
 Under the answer, the **compliance check** compares the time limits the sources used state, topic by topic.
 - **What it describes:** the sources used, not the answer, and it never changes the tier. A refused answer can still have one, and an access question can bring a breach card along when retrieval finds both.
@@ -36,7 +36,7 @@ Try: *"how long do we have to report a data breach"*. The corpus contains three 
   - **After approval:** the flags stay, since approval doesn't change the text. Answers drawn from a flagged document carry the warning "instruction-like text in source".
   - **What a flag doesn't do:** it never rejects an upload or changes a tier. The scanner catches only plain wordings.
 
-**Audit** — Every query recorded with its time (in your own time zone), tier, reason, top retrieval distance and warnings, newest first, with a bar chart showing the tier distribution across all logged queries. Each answer, formatted as on the Query page, lists the exact chunks it used, with their documents' approval and review date as they were when the tier was decided.
+**Audit** — Every query recorded with its time (in your own time zone), tier, reason, top retrieval distance and warnings, newest first, with a bar chart showing the tier distribution across all logged queries. Each answer, formatted as on the Query page, lists the exact chunks it used, numbered as on the Query page, with their documents' approval and review date as they were when the tier was decided.
 
 Each row also shows the compliance check recorded with its answer:
 - **Reports:** each one's status and topic, with the same cards, compact, inside;
@@ -59,6 +59,7 @@ Client components throughout, since every page fetches from the API at runtime. 
 | `app/reviewer.js` | The reviewer's token in session storage (`useSyncExternalStore`) |
 | `app/format.js` | The text built from the API's replies: timings, history lines, an audit chunk's governance, times in your own time zone, what to do when an upload or a change got no reply, and the compliance check's words: each status, topic, verdict and standing, a claim's time limit and place, and a document's obligations |
 | `app/conflicts.js` | The compliance check's cards: under the answer (`ConflictPanel`), on the Audit page, compact (`AuditConflicts`), and one report (`ConflictCard`). Everything taken from a document is drawn as text |
+| `app/sources.js` | The sources an answer was drawn from, numbered from [1] as the model saw them (`SourceList`): under the answer, and compact on the Audit page. Every line is drawn as text |
 | `app/markdown.js` | An answer's Markdown, drawn: paragraphs, line breaks, lists, bold, italics, inline code. Everything else (links, images, HTML) is shown as plain text |
 | `app/Nav.js`, `app/WakeNotice.js` | The navigation bar with the sign-in, and the notice shown while the backend wakes up |
 
@@ -78,5 +79,5 @@ Then:
 npm install
 npm run dev     # http://localhost:3000
 npm run lint
-npm test        # unit tests of app/backend.js, app/format.js, app/markdown.js and app/conflicts.js, with Node's own test runner
+npm test        # unit tests of app/backend.js, app/format.js, app/markdown.js, app/conflicts.js and app/sources.js, with Node's own test runner
 ```
