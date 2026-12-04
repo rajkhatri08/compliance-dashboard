@@ -10,16 +10,32 @@ Frontend for [Source-Governed RAG](https://github.com/rajkhatri08/source-governe
 
 ## Pages
 
-**Query** — Ask a compliance question. Returns the answer with a gold/silver/bronze tier, a stated reason for that tier, and named warnings for any expired or unapproved source that contributed. When the sources don't hold an answer, the page says "No answer" instead of showing one. The answer keeps the model's formatting: paragraphs, lists, bold, italics and inline code. Links, images and HTML in it are shown as plain text, never followed or loaded, since an answer can repeat text from an uploaded document. A small line says how long the answer took, step by step (retrieval, the governance read, the model, the audit write).
+**Query** — Ask a compliance question. Returns the answer with a gold/silver/bronze tier, a stated reason for that tier, and named warnings for any expired or unapproved source that contributed. When the sources don't hold an answer, the page says "No answer" instead of showing one. The answer keeps the model's formatting: paragraphs, lists, bold, italics and inline code. Links, images and HTML in it are shown as plain text, never followed or loaded, since an answer can repeat text from an uploaded document. A small line says how long the answer took, step by step (retrieval, the governance read, the compliance check, the model, the audit write).
 
-Try: *"how long do we have to report a data breach"* — the corpus contains three sources that disagree, and the governance layer flags which ones shouldn't be trusted.
+Under the answer, the **compliance check** compares the time limits the sources used state, topic by topic.
+- **What it describes:** the sources used, not the answer, and it never changes the tier. A refused answer can still have one, and an access question can bring a breach card along when retrieval finds both.
+- **One card per topic,** the topic whose source matched the question best first. Each card shows:
+  - its status in words: **Gap**, **Uncertain** and **Policies disagree** ask someone to look (red or amber, with a heavier border); **Consistent** and **No regulation in force** only inform (grey);
+  - the reason;
+  - the regulatory floor, with its document, heading and quote;
+  - each internal policy's time limit, standing (in force, review overdue or not approved) and verdict, with its quote.
+- **Quotes are shown exactly as the backend verified them,** GDPR's paragraph and sentence numbers included ("1. 1In the case…").
+- **Document text is always plain text:** file names, headings, quotes and recipients come from uploaded documents, so none of it is read as Markdown or HTML.
+
+Try: *"how long do we have to report a data breach"*. The corpus contains three sources that disagree: the governance layer flags which ones shouldn't be trusted, and the compliance check shows the retention policy's 30 days to the DPO as a gap against GDPR's 72 hours.
 
 **Documents** — Inventory of documents showing type (regulation or internal policy), owner, version, review date and computed governance status, in upload order.
 - **History, for everyone:** each document's governance history, saying who approved, revoked, retired or reinstated it, or changed its type, and when.
 - **Uploads, for everyone,** and always unapproved. The uploader picks the type; internal policy is the default.
 - **Reviewers only:** approving, revoking, retiring, reinstating and changing a document's type, each written through to Postgres. Making a document a regulation revokes its approval, so it needs approving again; making it an internal policy keeps it.
+- **Obligations, for reviewers:** the obligations extracted from each document at upload. Each shows its topic, time limit, recipient, summary and verified quote, under the extraction's status (done, failed or not yet), so a reviewer reads them before approving.
 
 **Audit** — Every query recorded with its time (in your own time zone), tier, reason, top retrieval distance and warnings, newest first, with a bar chart showing the tier distribution across all logged queries. Each answer, formatted as on the Query page, lists the exact chunks it used, with their documents' approval and review date as they were when the tier was decided.
+
+Each row also shows the compliance check recorded with its answer:
+- **Reports:** each one's status and topic, with the same cards, compact, inside;
+- **None comparable:** "no time limits to compare";
+- **Older rows:** "not compared (before P2.4)".
 
 **Reviewer sign-in** (in the navigation bar) — paste a reviewer token. The API checks it at once and names its reviewer. The token is kept in the tab's session storage until the tab closes or you sign out. Hiding the buttons from visitors isn't the protection: the API refuses any governance change without a valid token.
 
@@ -35,7 +51,8 @@ Client components throughout, since every page fetches from the API at runtime. 
 |---|---|
 | `app/backend.js` | Every call to the API: waits for `/health` first, and again after 10 quiet minutes; gives each request a time limit; sends the reviewer's token; turns any failure into a message to show; and, if the backend fell asleep, waits again and resends a read or a question once |
 | `app/reviewer.js` | The reviewer's token in session storage (`useSyncExternalStore`) |
-| `app/format.js` | The text built from the API's replies: timings, history lines, an audit chunk's governance, times in your own time zone, and what to do when an upload or a change got no reply |
+| `app/format.js` | The text built from the API's replies: timings, history lines, an audit chunk's governance, times in your own time zone, what to do when an upload or a change got no reply, and the compliance check's words: each status, topic, verdict and standing, a claim's time limit and place, and a document's obligations |
+| `app/conflicts.js` | The compliance check's cards: under the answer (`ConflictPanel`), on the Audit page, compact (`AuditConflicts`), and one report (`ConflictCard`). Everything taken from a document is drawn as text |
 | `app/markdown.js` | An answer's Markdown, drawn: paragraphs, line breaks, lists, bold, italics, inline code. Everything else (links, images, HTML) is shown as plain text |
 | `app/Nav.js`, `app/WakeNotice.js` | The navigation bar with the sign-in, and the notice shown while the backend wakes up |
 
@@ -55,5 +72,5 @@ Then:
 npm install
 npm run dev     # http://localhost:3000
 npm run lint
-npm test        # unit tests of app/backend.js, app/format.js and app/markdown.js, with Node's own test runner
+npm test        # unit tests of app/backend.js, app/format.js, app/markdown.js and app/conflicts.js, with Node's own test runner
 ```

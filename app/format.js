@@ -5,6 +5,7 @@
 const STAGES = [
   ["retrieval", "retrieval"],
   ["governance", "governance"],
+  ["conflicts", "compliance check"], // from P2.4: the sources' claims read and compared
   ["generation", "model"],
   ["audit_write", "audit write"],
 ];
@@ -89,4 +90,126 @@ export function chunkGovernance(chunk) {
   const approval = chunk.approved === true ? "approved" : "unapproved";
   const review = chunk.review_date ? "review " + chunk.review_date : "no review date";
   return approval + " · " + review;
+}
+
+// From P2.5: the compliance check, /query's `conflicts` (the backend's govern.compare_obligations reports), in words.
+
+// A report's status, as its badge reads.
+const STATUS_LABELS = {
+  GAP: "Gap",
+  UNCERTAIN: "Uncertain",
+  POLICY_CONFLICT: "Policies disagree",
+  CONSISTENT: "Consistent",
+  NO_FLOOR: "No regulation in force",
+};
+
+// A status this page doesn't know is shown under its own name.
+export function statusLabel(status) {
+  return STATUS_LABELS[status] || String(status);
+}
+
+// Whether a status asks someone to look (Raj's call, 3 Dec): GAP, UNCERTAIN and POLICY_CONFLICT do; CONSISTENT and
+// NO_FLOOR only inform. A status this page doesn't know counts as an alarm: better looked at than missed (fail closed).
+export function isAlarm(status) {
+  return status !== "CONSISTENT" && status !== "NO_FLOOR";
+}
+
+// The extraction's six topics; reports only ever hold the first four.
+const TOPIC_LABELS = {
+  breach_notification: "Breach notification",
+  data_subject_request: "Data subject requests",
+  incident_escalation: "Incident escalation",
+  vendor_assessment: "Vendor assessment",
+  retention_period: "Retention period",
+  other: "Other",
+};
+
+export function topicLabel(topic) {
+  return TOPIC_LABELS[topic] || String(topic);
+}
+
+// An internal policy's verdict against the floor.
+const VERDICT_LABELS = {
+  gap: "Laxer than the floor",
+  meets: "Meets the floor",
+  would_gap_if_approved: "Would be a gap if approved",
+  not_in_force: "Meets the floor, not in force",
+  uncertain: "Depends on how long a month is",
+  not_compared: "No comparable time limit",
+  no_floor: "No floor to compare with",
+};
+
+export function verdictLabel(verdict) {
+  return VERDICT_LABELS[verdict] || String(verdict);
+}
+
+// A source's standing when the comparison was made. The backend calls everything unapproved a draft, a revoked
+// regulation included, so that standing reads "Not approved": GDPR revoked isn't a draft (Raj's call, 4 Dec).
+const GOVERNANCE_LABELS = {
+  in_force: "In force",
+  review_overdue: "Approved, review overdue",
+  draft: "Not approved",
+};
+
+export function governanceLabel(governance) {
+  return GOVERNANCE_LABELS[governance] || String(governance);
+}
+
+// A claim's time limit as its source states it: "72 hours", "1 month". A claim without a number ("without undue
+// delay") reads "no number given".
+export function timeLimit(claim) {
+  return claim.value === null || claim.value === undefined ? "no number given" : claim.value + " " + claim.unit;
+}
+
+// The longest heading shown in full: a section line can run on into its text.
+const MAX_HEADING = 80;
+
+// Where a claim comes from: "gdpr_ch3.txt, Art. 33 GDPR", or the file name alone when its chunk has no heading, as
+// claims recorded before P2.5 have none.
+export function sourceLabel(claim) {
+  if (!claim.heading) {
+    return claim.source;
+  }
+  const heading = claim.heading.length > MAX_HEADING
+    ? claim.heading.slice(0, MAX_HEADING - 1).trimEnd() + "…"
+    : claim.heading;
+  return claim.source + ", " + heading;
+}
+
+// "Regulatory floor: 72 hours — gdpr_ch3.txt, Art. 33 GDPR"
+export function floorLine(floor) {
+  return "Regulatory floor: " + timeLimit(floor) + " — " + sourceLabel(floor);
+}
+
+// Why a regulation a report lists isn't the floor: it states no comparable time limit, it isn't in force (unapproved,
+// or past its review date), or another regulation in force is stricter.
+export function regulationNote(row) {
+  if (!row.requirement) {
+    return "No comparable time limit";
+  }
+  if (row.governance !== "in_force") {
+    return "Not in force, so it sets no floor";
+  }
+  return "A stricter regulation sets the floor";
+}
+
+// What a document's Obligations row says first: its extraction's status (P2.2) and how many obligations it kept.
+export function extractionLine(listing) {
+  if (listing.extraction_status === "failed") {
+    return "Extraction failed: extract_all.py can try again.";
+  }
+  if (listing.extraction_status !== "done") {
+    return "Not extracted yet: extract_all.py extracts it.";
+  }
+  if (listing.count === 0) {
+    return "Extracted: no obligations found.";
+  }
+  return "Extracted by extractor " + listing.extractor_version + ": " + listing.count +
+    (listing.count === 1 ? " obligation." : " obligations.");
+}
+
+// One obligation in a document's list: "Breach notification · 30 days · To: Data Protection Officer".
+export function obligationLine(obligation) {
+  const line = topicLabel(obligation.topic) + " · " + timeLimit(obligation);
+  return obligation.recipient ? line + " · To: " + obligation.recipient : line;
 }

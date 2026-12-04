@@ -4,6 +4,7 @@ import { useState } from "react";
 import Nav from "./Nav";
 import WakeNotice from "./WakeNotice";
 import { callApi } from "./backend";
+import { ConflictPanel } from "./conflicts";
 import { timingLine } from "./format";
 import { Markdown } from "./markdown";
 
@@ -89,6 +90,9 @@ export default function Home() {
                 <Markdown text={result.answer} />
               </div>
             )}
+
+            {/* Where the sources used disagree (P2.5): about the sources, never the answer or its tier */}
+            <ConflictPanel conflicts={result.conflicts} sourcesUsed={result.sources.length > 0} />
 
             {result.timings_ms && <p className="mt-3 text-xs text-gray-500">{timingLine(result.timings_ms)}</p>}
           </div>

@@ -4,7 +4,7 @@ import { Fragment, useState, useEffect } from "react";
 import Nav from "../Nav";
 import WakeNotice from "../WakeNotice";
 import { callApi } from "../backend";
-import { docTypeLabel, eventSummary, readableTime, uncertainOutcome } from "../format";
+import { docTypeLabel, eventSummary, extractionLine, obligationLine, readableTime, uncertainOutcome } from "../format";
 import { signOut, useReviewer } from "../reviewer";
 
 // Two of the API's limits (upload.py). The API checks them again: they are checked here only so that a
@@ -72,6 +72,35 @@ function HistoryPanel({ history }) {
   );
 }
 
+// One document's obligations as the extraction kept them (P2.2), as GET /documents/{name}/obligations returns them:
+// what a reviewer reads before approving it. null while they load. The summary, recipient and quote come from the
+// document and the model, so they are plain text, never Markdown or HTML; each quote is shown exactly as stored.
+function ObligationsPanel({ obligations }) {
+  if (obligations === null) {
+    return <p>Loading…</p>;
+  }
+  if (obligations.error) {
+    return <p className="text-red-700 dark:text-red-400">{obligations.error}</p>;
+  }
+  const listing = obligations.listing;
+  return (
+    <div className="space-y-2">
+      <p>{extractionLine(listing)}</p>
+      {listing.obligations.length > 0 && (
+        <ul className="max-w-prose space-y-2">
+          {listing.obligations.map((obligation, i) => (
+            <li key={i}>
+              <p className="font-medium text-gray-800 dark:text-gray-200">{obligationLine(obligation)}</p>
+              <p>{obligation.obligation}</p>
+              <p className="border-l-2 border-gray-300 pl-2 dark:border-gray-600">“{obligation.quote}”</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function Documents() {
   const reviewer = useReviewer(); // {token, name} when signed in, else null
   const [docs, setDocs] = useState(null); // null until the first list arrives
@@ -79,6 +108,8 @@ export default function Documents() {
   const [reloads, setReloads] = useState(0); // counts the changes made: each one fetches the list again (below)
   const [historyFor, setHistoryFor] = useState(""); // the document whose history is open, or ""
   const [history, setHistory] = useState(null); // {filename, events} or {filename, error}
+  const [obligationsFor, setObligationsFor] = useState(""); // the document whose obligations are open, or ""
+  const [obligations, setObligations] = useState(null); // {filename, listing} or {filename, error}
   const [pending, setPending] = useState(null); // {filename, action} while a change is being made
   const [changeMessage, setChangeMessage] = useState("");
   const [changeError, setChangeError] = useState("");
@@ -137,6 +168,33 @@ export default function Documents() {
 
   function toggleHistory(filename) {
     setHistoryFor(historyFor === filename ? "" : filename);
+  }
+
+  // The open document's obligations (P2.5), fetched when they open, as the history is. They change only when the
+  // document is extracted again, so a governance change doesn't fetch them again.
+  useEffect(() => {
+    if (!obligationsFor) {
+      return;
+    }
+    let ignore = false;
+    callApi("/documents/" + encodeURIComponent(obligationsFor) + "/obligations")
+      .then((data) => {
+        if (!ignore) {
+          setObligations({ filename: obligationsFor, listing: data });
+        }
+      })
+      .catch((failure) => {
+        if (!ignore) {
+          setObligations({ filename: obligationsFor, error: failure.message });
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [obligationsFor]);
+
+  function toggleObligations(filename) {
+    setObligationsFor(obligationsFor === filename ? "" : filename);
   }
 
   // Approve, unapprove, retire, reinstate or (P2.1) change the type, with the reviewer's token; `json` is the change's
@@ -245,7 +303,7 @@ export default function Documents() {
     setReloads((count) => count + 1);
   }
 
-  const columns = reviewer ? 8 : 7; // the history row spans them all
+  const columns = reviewer ? 9 : 7; // the history and obligations rows span them all
 
   // The page's frame, and so its width, comes from app/layout.js, as every page's does
   return (
@@ -257,7 +315,8 @@ export default function Documents() {
       <h1 className="text-2xl font-bold">Document Inventory</h1>
       {!reviewer && (
         <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-          Sign in as a reviewer to approve, revoke, retire or reinstate documents, or change their type.
+          Sign in as a reviewer to approve, revoke, retire or reinstate documents, change their type, or read the
+          obligations extracted from them.
         </p>
       )}
 
@@ -287,6 +346,7 @@ export default function Documents() {
                 <th className={ONE_LINE_CELL}>Review date</th>
                 <th className={ONE_LINE_CELL}>Status</th>
                 <th className={ONE_LINE_CELL}>History</th>
+                {reviewer && <th className={ONE_LINE_CELL}>Obligations</th>}
                 {reviewer && <th className={ONE_LINE_CELL}>Action</th>}
               </tr>
             </thead>
@@ -311,6 +371,13 @@ export default function Documents() {
                         {historyFor === d.filename ? "Hide" : "Show"}
                       </button>
                     </td>
+                    {reviewer && (
+                      <td className={CELL}>
+                        <button className="text-xs underline" onClick={() => toggleObligations(d.filename)}>
+                          {obligationsFor === d.filename ? "Hide" : "Show"}
+                        </button>
+                      </td>
+                    )}
                     {reviewer && (
                       <td className={CELL}>
                         {pending && pending.filename === d.filename && (
@@ -361,6 +428,15 @@ export default function Documents() {
                     <tr className="border-b">
                       <td colSpan={columns} className="pb-3 pl-4 text-xs text-gray-600 dark:text-gray-400">
                         <HistoryPanel history={history && history.filename === d.filename ? history : null} />
+                      </td>
+                    </tr>
+                  )}
+                  {reviewer && obligationsFor === d.filename && (
+                    <tr className="border-b">
+                      <td colSpan={columns} className="pb-3 pl-4 text-xs text-gray-600 dark:text-gray-400">
+                        <ObligationsPanel
+                          obligations={obligations && obligations.filename === d.filename ? obligations : null}
+                        />
                       </td>
                     </tr>
                   )}

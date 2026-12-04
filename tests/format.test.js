@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  chunkGovernance, docTypeLabel, eventSummary, readableTime, stateLabel, timingLine, uncertainOutcome,
+  chunkGovernance, docTypeLabel, eventSummary, extractionLine, floorLine, governanceLabel, isAlarm, obligationLine,
+  readableTime, regulationNote, sourceLabel, stateLabel, statusLabel, timeLimit, timingLine, topicLabel,
+  uncertainOutcome, verdictLabel,
 } from "../app/format.js";
 
 process.env.TZ = "Asia/Kolkata"; // the times below are read as a viewer in India (UTC+5:30) would see them
@@ -112,4 +114,85 @@ test("one answered by Render's error page, not by the API, may still have gone t
 test("the API's own refusal says what happened, with nothing to check", () => {
   const failure = { status: 409, message: "a document with this name already exists", fromApi: true };
   assert.equal(uncertainOutcome(failure, CHECK), "a document with this name already exists");
+});
+
+// The compliance check (P2.5)
+
+test("the timing line shows the compliance check between governance and the model", () => {
+  assert.equal(timingLine({ retrieval: 7, governance: 5, conflicts: 2, generation: 2804, audit_write: 9, total: 2830 }),
+    "answered in 2.8 s · retrieval 7 ms · governance 5 ms · compliance check 2 ms · model 2804 ms · audit write 9 ms");
+});
+
+test("every status reads in words, and only GAP, UNCERTAIN and POLICY_CONFLICT are alarms", () => {
+  const statuses = ["GAP", "UNCERTAIN", "POLICY_CONFLICT", "CONSISTENT", "NO_FLOOR"];
+  assert.deepEqual(statuses.map(statusLabel),
+    ["Gap", "Uncertain", "Policies disagree", "Consistent", "No regulation in force"]);
+  assert.deepEqual(statuses.map(isAlarm), [true, true, true, false, false]);
+});
+
+test("a status this page doesn't know shows its own name and counts as an alarm", () => {
+  assert.equal(statusLabel("NEW_STATUS"), "NEW_STATUS");
+  assert.equal(isAlarm("NEW_STATUS"), true); // better looked at than missed
+});
+
+test("every topic, verdict and standing reads in words, and an unknown one as itself", () => {
+  assert.deepEqual(["breach_notification", "data_subject_request", "incident_escalation", "vendor_assessment",
+    "retention_period", "other", "new_topic"].map(topicLabel), ["Breach notification", "Data subject requests",
+    "Incident escalation", "Vendor assessment", "Retention period", "Other", "new_topic"]);
+  assert.deepEqual(["gap", "meets", "would_gap_if_approved", "not_in_force", "uncertain", "not_compared", "no_floor",
+    "new_verdict"].map(verdictLabel), ["Laxer than the floor", "Meets the floor", "Would be a gap if approved",
+    "Meets the floor, not in force", "Depends on how long a month is", "No comparable time limit",
+    "No floor to compare with", "new_verdict"]);
+  assert.deepEqual(["in_force", "review_overdue", "draft", "new_standing"].map(governanceLabel),
+    ["In force", "Approved, review overdue", "Not approved", "new_standing"]);
+});
+
+const FLOOR = { source: "gdpr_ch3.txt", heading: "Art. 33 GDPR", value: 72, unit: "hours", hours: 72 };
+
+test("a time limit reads as its source states it, and a claim without a number says so", () => {
+  assert.equal(timeLimit(FLOOR), "72 hours");
+  assert.equal(timeLimit({ value: 1, unit: "month" }), "1 month");
+  assert.equal(timeLimit({ value: null, unit: null }), "no number given"); // "without undue delay"
+});
+
+test("the floor names its document and heading, or the document alone when its claim has none", () => {
+  assert.equal(floorLine(FLOOR), "Regulatory floor: 72 hours — gdpr_ch3.txt, Art. 33 GDPR");
+  // A claim recorded before P2.5, as the P2.4 audit rows hold them
+  assert.equal(floorLine({ ...FLOOR, heading: undefined }), "Regulatory floor: 72 hours — gdpr_ch3.txt");
+  assert.equal(sourceLabel({ source: "retention_policy_v1.txt", heading: "Section 2. Breach Notification" }),
+    "retention_policy_v1.txt, Section 2. Breach Notification");
+  assert.equal(sourceLabel({ source: "notes.txt", heading: null }), "notes.txt"); // a chunk with no heading
+});
+
+test("a heading that runs on into its text is cut at 80 characters", () => {
+  const heading = "Section 2. Breaches must be reported to the Data Protection Officer within 30 days of discovery.";
+  const shown = sourceLabel({ source: "policy.txt", heading });
+  assert.equal(shown, "policy.txt, " + heading.slice(0, 79).trimEnd() + "…");
+  assert.equal(shown.length - "policy.txt, ".length, 80);
+});
+
+test("a regulation that isn't the floor says why", () => {
+  const claim = { ...FLOOR };
+  assert.equal(regulationNote({ governance: "draft", requirement: claim }), "Not in force, so it sets no floor");
+  assert.equal(regulationNote({ governance: "review_overdue", requirement: claim }), "Not in force, so it sets no floor");
+  assert.equal(regulationNote({ governance: "in_force", requirement: claim }), "A stricter regulation sets the floor");
+  assert.equal(regulationNote({ governance: "in_force", requirement: null }), "No comparable time limit");
+});
+
+test("a document's obligations start with its extraction's status", () => {
+  assert.equal(extractionLine({ extraction_status: "done", extractor_version: "1", count: 11 }),
+    "Extracted by extractor 1: 11 obligations.");
+  assert.equal(extractionLine({ extraction_status: "done", extractor_version: "1", count: 1 }),
+    "Extracted by extractor 1: 1 obligation.");
+  assert.equal(extractionLine({ extraction_status: "done", extractor_version: "1", count: 0 }),
+    "Extracted: no obligations found.");
+  assert.equal(extractionLine({ extraction_status: "failed", count: 0 }), "Extraction failed: extract_all.py can try again.");
+  assert.equal(extractionLine({ extraction_status: null, count: 0 }), "Not extracted yet: extract_all.py extracts it.");
+});
+
+test("one obligation reads as its topic, its time limit and who it's owed to", () => {
+  assert.equal(obligationLine({ topic: "breach_notification", value: 30, unit: "days",
+    recipient: "Data Protection Officer" }), "Breach notification · 30 days · To: Data Protection Officer");
+  assert.equal(obligationLine({ topic: "retention_period", value: 3, unit: "years", recipient: null }),
+    "Retention period · 3 years");
 });

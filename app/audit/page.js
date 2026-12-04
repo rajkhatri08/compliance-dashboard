@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Nav from "../Nav";
 import WakeNotice from "../WakeNotice";
 import { callApi } from "../backend";
+import { AuditConflicts } from "../conflicts";
 import { chunkGovernance, readableTime } from "../format";
 import { Markdown } from "../markdown";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
@@ -90,6 +91,9 @@ export default function Audit() {
                 {e.warnings.map((w, i) => <li key={i}>⚠ {w}</li>)}
               </ul>
             )}
+
+            {/* The compliance check recorded with the answer (P2.4), as the Query page showed it; null before P2.4 */}
+            <AuditConflicts conflicts={e.conflicts} />
 
             {e.answer && (
               <details className="mt-2 text-sm">

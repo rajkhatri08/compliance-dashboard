@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { Markdown } from "../app/markdown.js";
+import { tagsAndAttributes } from "./html.js";
 
 // The HTML the page gets for an answer
 function html(answer) {
@@ -12,19 +13,6 @@ function html(answer) {
 
 const UL = '<ul class="list-disc space-y-1 pl-6">';
 const OL = '<ol class="list-decimal space-y-1 pl-6">';
-
-// The tags and attribute names in the HTML. React writes a "<" from the text as "&lt;", so every "<" here is a tag.
-function tagsAndAttributes(markup) {
-  const tags = new Set();
-  const attributes = new Set();
-  for (const [, name, rest] of markup.matchAll(/<\/?([a-z0-9]+)([^>]*)>/g)) {
-    tags.add(name);
-    for (const [, attribute] of rest.matchAll(/([a-z-]+)="/g)) {
-      attributes.add(attribute);
-    }
-  }
-  return { tags: [...tags].sort(), attributes: [...attributes].sort() };
-}
 
 // Real answers from the evaluation: a numbered list with a bullet list inside its first item, indented 3 spaces as
 // the model writes it (v1-10, an earlier run), and a list straight after a line of text (v2-paraphrase-04)
