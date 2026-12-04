@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 15
     env:
       # Public, not a secret: Next.js builds it into the pages, as Vercel does with its own setting
-      NEXT_PUBLIC_API_URL: https://source-governed-rag.onrender.com
+      NEXT_PUBLIC_API_URL: https://source-governed-rag-us.onrender.com
       NEXT_TELEMETRY_DISABLED: "1" # Next.js sends no usage data from CI
     steps:
       - uses: actions/checkout@v7
@@ -22,5 +22,5 @@ jobs:
           cache: npm
       - run: npm ci # exactly the versions in package-lock.json
       - run: npm run lint
-      - run: npm test # app/backend.js, app/format.js and app/markdown.js, with Node's own test runner
+      - run: npm test # app/backend.js, app/format.js, app/markdown.js and app/conflicts.js, with Node's own test runner
       - run: npm run build
