@@ -103,8 +103,8 @@ export default function Audit() {
                 <div className="mt-1 max-w-prose">
                   <Markdown text={e.answer} />
                 </div>
-                {/* Numbered as the model saw them (P3.2), each with the governance its document had when the tier
-                    was decided; older rows don't record that */}
+                {/* Numbered as the model saw them (P3.2), each with its chunk's heading (from the final ship) and the
+                    governance its document had when the tier was decided; older rows don't record those */}
                 {e.chunks && <SourceList lines={e.chunks.map(auditSourceLine)} compact />}
               </details>
             )}

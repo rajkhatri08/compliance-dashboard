@@ -29,6 +29,8 @@ const CHECK_THE_REINSTATE =
 const CHECK_THE_STATUS = "Check its status in the list, or its History, before trying again.";
 const TOKEN_REFUSED =
   "The API refused your reviewer token, so you've been signed out. Sign in as a reviewer again.";
+// From the final ship, uploading needs a reviewer token: before, anyone with the link could upload into production.
+const SIGN_IN_TO_UPLOAD = "Sign in as a reviewer to upload.";
 
 // What the row shows while its change is being made.
 const IN_PROGRESS = {
@@ -304,9 +306,15 @@ export default function Documents() {
 
     let result;
     try {
-      result = await callApi("/upload", { method: "POST", form: form });
+      // From the final ship, with the reviewer's token: the form is offered only while someone is signed in
+      result = await callApi("/upload", { method: "POST", form: form, token: reviewer.token });
     } catch (failure) {
-      setUploadError(uncertainOutcome(failure, CHECK_THE_LIST)); // 409, 413, 422, 429 and 503 in the API's words
+      if (failure.status === 401) {
+        signOut(); // the token isn't accepted any more, so the form it needs goes too
+        setUploadError(TOKEN_REFUSED);
+      } else {
+        setUploadError(uncertainOutcome(failure, CHECK_THE_LIST)); // 409, 413, 422, 429 and 503 in the API's words
+      }
       return;
     } finally {
       setUploading(false);
@@ -477,83 +485,95 @@ export default function Documents() {
         </div>
       )}
 
+      {/* From the final ship, the form only for a signed-in reviewer: the API refuses an upload without the token.
+          Signed out, one line instead, and the message of an upload whose token was just refused. */}
       <div className="mt-10 border-t pt-6">
         <h2 className="font-bold">Upload a document</h2>
-        <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-          Uploaded documents are unapproved until reviewed.
-        </p>
-        <p className="mt-3 max-w-md rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          {DATA_NOTICE}
-        </p>
-
-        <div className="mt-4 flex flex-col gap-3 max-w-md">
-          <label className="border-2 border-dashed rounded p-6 text-center text-sm text-gray-600 cursor-pointer hover:border-gray-500 hover:bg-gray-50 dark:text-gray-300 dark:hover:border-gray-400 dark:hover:bg-gray-900">
-            {file ? (
-              <span className="font-medium text-black dark:text-white">{file.name}</span>
-            ) : (
-              <span>Click to choose a file &middot; .txt or .pdf, up to {MAX_UPLOAD_MB} MB</span>
-            )}
-            <input
-              type="file"
-              accept=".txt,.pdf"
-              className="hidden"
-              disabled={uploading}
-              onChange={chooseFile}
-            />
-          </label>
-
-          <input
-            className="border rounded px-3 py-2 text-sm"
-            placeholder="Owner"
-            value={owner}
-            disabled={uploading}
-            onChange={(e) => setOwner(e.target.value)}
-          />
-          <input
-            className="border rounded px-3 py-2 text-sm"
-            placeholder="Version"
-            value={version}
-            disabled={uploading}
-            onChange={(e) => setVersion(e.target.value)}
-          />
-          <input
-            className="border rounded px-3 py-2 text-sm"
-            placeholder="Review date (YYYY-MM-DD)"
-            value={reviewDate}
-            disabled={uploading}
-            onChange={(e) => setReviewDate(e.target.value)}
-          />
-          <select
-            className="border rounded px-3 py-2 text-sm"
-            aria-label="Document type"
-            value={docType}
-            disabled={uploading}
-            onChange={(e) => setDocType(e.target.value)}
-          >
-            <option value="internal_policy">Internal policy</option>
-            <option value="regulation">Regulation</option>
-          </select>
-
-          <button
-            className="bg-black text-white px-4 py-2 rounded text-sm disabled:bg-gray-400 dark:bg-white dark:text-black dark:disabled:bg-gray-700 dark:disabled:text-gray-400"
-            onClick={handleUpload}
-            disabled={!file || !owner || !version || !reviewDate || uploading || fileProblem(file) !== ""}
-          >
-            {uploading ? "Uploading…" : "Upload"}
-          </button>
-
-          {uploading && (
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              Uploading and indexing… on this free server, a long document can take several minutes.
+        {!reviewer && (
+          <>
+            <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">{SIGN_IN_TO_UPLOAD}</p>
+            {uploadError && <p className="mt-3 text-sm text-red-700 dark:text-red-400">{uploadError}</p>}
+          </>
+        )}
+        {reviewer && (
+          <>
+            <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+              Uploaded documents are unapproved until reviewed.
             </p>
-          )}
-          {uploadMessage && <p className="text-sm text-green-700 dark:text-green-400">{uploadMessage}</p>}
-          {isFlagged(uploadFlags) && (
-            <p className="text-sm text-amber-800 dark:text-amber-400">{flaggedUploadNote(uploadFlags)}</p>
-          )}
-          {uploadExtraction && <p className="text-sm text-amber-800 dark:text-amber-400">{uploadExtraction}</p>}
-          {uploadError && <p className="text-sm text-red-700 dark:text-red-400">{uploadError}</p>}
-        </div>
+            <p className="mt-3 max-w-md rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {DATA_NOTICE}
+            </p>
+
+            <div className="mt-4 flex flex-col gap-3 max-w-md">
+              <label className="border-2 border-dashed rounded p-6 text-center text-sm text-gray-600 cursor-pointer hover:border-gray-500 hover:bg-gray-50 dark:text-gray-300 dark:hover:border-gray-400 dark:hover:bg-gray-900">
+                {file ? (
+                  <span className="font-medium text-black dark:text-white">{file.name}</span>
+                ) : (
+                  <span>Click to choose a file &middot; .txt or .pdf, up to {MAX_UPLOAD_MB} MB</span>
+                )}
+                <input
+                  type="file"
+                  accept=".txt,.pdf"
+                  className="hidden"
+                  disabled={uploading}
+                  onChange={chooseFile}
+                />
+              </label>
+
+              <input
+                className="border rounded px-3 py-2 text-sm"
+                placeholder="Owner"
+                value={owner}
+                disabled={uploading}
+                onChange={(e) => setOwner(e.target.value)}
+              />
+              <input
+                className="border rounded px-3 py-2 text-sm"
+                placeholder="Version"
+                value={version}
+                disabled={uploading}
+                onChange={(e) => setVersion(e.target.value)}
+              />
+              <input
+                className="border rounded px-3 py-2 text-sm"
+                placeholder="Review date (YYYY-MM-DD)"
+                value={reviewDate}
+                disabled={uploading}
+                onChange={(e) => setReviewDate(e.target.value)}
+              />
+              <select
+                className="border rounded px-3 py-2 text-sm"
+                aria-label="Document type"
+                value={docType}
+                disabled={uploading}
+                onChange={(e) => setDocType(e.target.value)}
+              >
+                <option value="internal_policy">Internal policy</option>
+                <option value="regulation">Regulation</option>
+              </select>
+
+              <button
+                className="bg-black text-white px-4 py-2 rounded text-sm disabled:bg-gray-400 dark:bg-white dark:text-black dark:disabled:bg-gray-700 dark:disabled:text-gray-400"
+                onClick={handleUpload}
+                disabled={!file || !owner || !version || !reviewDate || uploading || fileProblem(file) !== ""}
+              >
+                {uploading ? "Uploading…" : "Upload"}
+              </button>
+
+              {uploading && (
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  Uploading and indexing… on this free server, a long document can take several minutes.
+                </p>
+              )}
+              {uploadMessage && <p className="text-sm text-green-700 dark:text-green-400">{uploadMessage}</p>}
+              {isFlagged(uploadFlags) && (
+                <p className="text-sm text-amber-800 dark:text-amber-400">{flaggedUploadNote(uploadFlags)}</p>
+              )}
+              {uploadExtraction && <p className="text-sm text-amber-800 dark:text-amber-400">{uploadExtraction}</p>}
+              {uploadError && <p className="text-sm text-red-700 dark:text-red-400">{uploadError}</p>}
+            </div>
+          </>
+        )}
       </div>
     </>
   );

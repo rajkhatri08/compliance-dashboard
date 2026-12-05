@@ -48,6 +48,18 @@ test("a file name holding markup stays text", () => {
   assert.deepEqual(tagsAndAttributes(markup), { tags: ["li", "ol"], attributes: ["class"] });
 });
 
+test("from the final ship, each numbered source gives its heading, and a heading holding markup stays text", () => {
+  const lines = [querySourceLine("retention_policy_v1.txt::1::3c4d5e6f7a8b", 0.673, "Section 2. Breach Notification"),
+    querySourceLine("gdpr_ch3.txt::15::4d5e6f7a8b9c", 0.837, "Art. 33 GDPR")];
+  assert.equal(seen(html({ lines })),
+    "[1] retention_policy_v1.txt · Section 2. Breach Notification · distance 0.673" +
+    "[2] gdpr_ch3.txt · Art. 33 GDPR · distance 0.837");
+  // A heading is the document's own text, and the uploader wrote it
+  const markup = html({ lines: [querySourceLine("a.txt::0::1a2b3c4d5e6f", 0.1, 'Section 1. <img src="x">')] });
+  assert.match(markup, /Section 1\. &lt;img src=&quot;x&quot;&gt;/);
+  assert.deepEqual(tagsAndAttributes(markup), { tags: ["li", "ol"], attributes: ["class"] });
+});
+
 test("nothing is drawn when no source passed", () => {
   assert.equal(html({ lines: [] }), "");
   assert.equal(html({}), "");

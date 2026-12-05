@@ -7,23 +7,30 @@ import { callApi } from "./backend";
 import { ConflictPanel } from "./conflicts";
 import { querySourceLine, timingLine } from "./format";
 import { Markdown } from "./markdown";
+import { useReviewer } from "./reviewer";
 import { SourceList, TITLE as SOURCES_TITLE } from "./sources";
 
+// From the final ship: anyone can read /audit, which keeps every question as it was asked
+const PUBLIC_LOG_NOTE = "Questions are recorded in the public audit log, so don't include confidential information.";
+
 export default function Home() {
+  const reviewer = useReviewer(); // {token, name} when a reviewer is signed in in this tab, else null
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   // callApi waits for the backend first, so a question asked while it wakes is sent once it has answered /health.
+  // From the final ship, a signed-in reviewer's token goes with it: the API's daily limit on questions never refuses a
+  // reviewer's. Signed out, the question goes without one, and counts like anyone's.
   async function ask() {
     setLoading(true);
     setError("");
     setResult(null);
     try {
-      setResult(await callApi("/query", { method: "POST", json: { question: question } }));
+      setResult(await callApi("/query", { method: "POST", json: { question: question }, token: reviewer?.token }));
     } catch (failure) {
-      setError(failure.message); // the model's 503 and every 500 come with the API's own words
+      setError(failure.message); // the model's 503, the daily limit's 429 and every 500 come with the API's own words
     } finally {
       setLoading(false);
     }
@@ -57,6 +64,7 @@ export default function Home() {
             Ask
           </button>
         </div>
+        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{PUBLIC_LOG_NOTE}</p>
 
         {loading && <p className="mt-4">Thinking...</p>}
 
@@ -93,11 +101,13 @@ export default function Home() {
             )}
 
             {/* The sources the answer was drawn from (P3.2), numbered as the model saw them: its [2] is the line
-                marked [2]. A refused answer lists them too, since they decided its tier. */}
+                marked [2]. A refused answer lists them too, since they decided its tier. From the final ship, each
+                with its chunk's heading; `?.` gives undefined, so no heading, when an older API sends no headings. */}
             {result.sources.length > 0 && (
               <div className="mt-4">
                 <p className="text-sm font-semibold text-gray-700 dark:text-gray-300">{SOURCES_TITLE}</p>
-                <SourceList lines={result.sources.map((id, i) => querySourceLine(id, result.distances[i]))} />
+                <SourceList lines={result.sources.map((id, i) =>
+                  querySourceLine(id, result.distances[i], result.headings?.[i]))} />
               </div>
             )}
 

@@ -246,12 +246,27 @@ test("a source under an answer gives its document and distance", () => {
   assert.equal(querySourceLine("poisoned_policy.txt::2::1a2b3c4d5e6f", 0.58312), "poisoned_policy.txt · distance 0.583");
 });
 
+test("from the final ship, a source under an answer gives its chunk's heading too, when it has one", () => {
+  assert.equal(querySourceLine("gdpr_ch3.txt::15::5b4a0e2a5f6c", 0.8371, "Art. 33 GDPR"),
+    "gdpr_ch3.txt · Art. 33 GDPR · distance 0.837");
+  assert.equal(querySourceLine("retention_policy_v1.txt::1::3c4d5e6f7a8b", 0.673, "Section 2. Breach Notification"),
+    "retention_policy_v1.txt · Section 2. Breach Notification · distance 0.673");
+  // A chunk without a heading (null), an API from before (undefined), or anything that isn't text: no heading
+  for (const none of [null, undefined, "", 7]) {
+    assert.equal(querySourceLine("notes.txt::0::1a2b3c4d5e6f", 0.9, none), "notes.txt · distance 0.900");
+  }
+});
+
 test("a source on the Audit page keeps its chunk id, and the governance its row recorded", () => {
   const chunk = { chunk_id: "gdpr_ch3.txt::15::5b4a0e2a5f6c", distance: 0.8371 };
   assert.equal(auditSourceLine({ ...chunk, approved: true, review_date: "2027-05-25" }),
     "gdpr_ch3.txt::15::5b4a0e2a5f6c · distance 0.837 · approved · review 2027-05-25");
   // A row from before P1.1 recorded no governance
   assert.equal(auditSourceLine(chunk), "gdpr_ch3.txt::15::5b4a0e2a5f6c · distance 0.837");
+  // From the final ship, a row records each chunk's heading, after its id; null for a chunk without one
+  assert.equal(auditSourceLine({ ...chunk, heading: "Art. 33 GDPR", approved: true, review_date: "2027-05-25" }),
+    "gdpr_ch3.txt::15::5b4a0e2a5f6c · Art. 33 GDPR · distance 0.837 · approved · review 2027-05-25");
+  assert.equal(auditSourceLine({ ...chunk, heading: null }), "gdpr_ch3.txt::15::5b4a0e2a5f6c · distance 0.837");
 });
 
 test("an upload whose obligations couldn't be extracted says the compliance check can't use it yet", () => {

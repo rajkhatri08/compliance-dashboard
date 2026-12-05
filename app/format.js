@@ -268,16 +268,24 @@ export function chunkFile(chunkId) {
   return chunkId.split("::")[0];
 }
 
-// One source under an answer on the Query page: "poisoned_policy.txt · distance 0.583".
-export function querySourceLine(chunkId, distance) {
-  return chunkFile(chunkId) + " · distance " + distance.toFixed(3);
+// From the final ship: the heading a source's chunk starts with ("Art. 33 GDPR", "Section 2. Breach Notification"), as
+// " · Art. 33 GDPR", or "" when there's none: a chunk without a heading, an audit row from before, or an older API.
+function headingPart(heading) {
+  return typeof heading === "string" && heading !== "" ? " · " + heading : "";
 }
 
-// One source on the Audit page, as its row recorded it: the chunk id, the distance and, from P1.1, the governance its
-// document had when the tier was decided.
+// One source under an answer on the Query page: "gdpr_ch3.txt · Art. 33 GDPR · distance 0.837", the heading only when
+// the chunk has one.
+export function querySourceLine(chunkId, distance, heading) {
+  return chunkFile(chunkId) + headingPart(heading) + " · distance " + distance.toFixed(3);
+}
+
+// One source on the Audit page, as its row recorded it: the chunk id, its heading (from the final ship), the distance
+// and, from P1.1, the governance its document had when the tier was decided.
 export function auditSourceLine(chunk) {
   const governance = chunkGovernance(chunk);
-  return chunk.chunk_id + " · distance " + chunk.distance.toFixed(3) + (governance ? " · " + governance : "");
+  return chunk.chunk_id + headingPart(chunk.heading) + " · distance " + chunk.distance.toFixed(3) +
+    (governance ? " · " + governance : "");
 }
 
 // From Ship 3.1: what an upload's message adds when its obligations couldn't be extracted (the reply's

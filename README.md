@@ -10,7 +10,7 @@ Frontend for [Source-Governed RAG](https://github.com/rajkhatri08/source-governe
 
 ## Pages
 
-**Query** — Ask a compliance question. Returns the answer with a gold/silver/bronze tier, a stated reason for that tier, and named warnings for any source that contributed while past its review date ("review overdue") or unapproved. When the sources don't hold an answer, the page says "No answer" instead of showing one. The answer keeps the model's formatting: paragraphs, lists, bold, italics and inline code. Links, images and HTML in it are shown as plain text, never followed or loaded, since an answer can repeat text from an uploaded document. Under it, the **sources** it was drawn from, numbered as the model saw them, so an answer's [2] is the line marked [2], with its document and distance. A small line says how long the answer took, step by step (retrieval, the governance read, the compliance check, the model, the audit write).
+**Query** — Ask a compliance question. Returns the answer with a gold/silver/bronze tier, a stated reason for that tier, and named warnings for any source that contributed while past its review date ("review overdue") or unapproved. When the sources don't hold an answer, the page says "No answer" instead of showing one. The answer keeps the model's formatting: paragraphs, lists, bold, italics and inline code. Links, images and HTML in it are shown as plain text, never followed or loaded, since an answer can repeat text from an uploaded document. Under it, the **sources** it was drawn from, numbered as the model saw them, so an answer's [2] is the line marked [2], with its document, the heading its passage starts with ("Art. 33 GDPR") and its distance. Under the question box, a note: questions are recorded in the public audit log, so don't include confidential information. The API answers at most 200 questions a day across all visitors; a signed-in reviewer's questions carry the token and are never refused. A small line says how long the answer took, step by step (retrieval, the governance read, the compliance check, the model, the audit write).
 
 Under the answer, the **compliance check** compares the time limits the sources used state, topic by topic.
 - **What it describes:** the sources used, not the answer, and it never changes the tier. A refused answer can still have one, and an access question can bring a breach card along when retrieval finds both.
@@ -26,7 +26,7 @@ Try: *"how long do we have to report a data breach"*. The corpus contains three 
 
 **Documents** — Inventory of documents showing type (regulation or internal policy), owner, version, review date and computed governance status, in upload order.
 - **History, for everyone:** each document's governance history, saying who approved, revoked, retired or reinstated it, or changed its type, and when.
-- **Uploads, for everyone,** and always unapproved. The uploader picks the type; internal policy is the default. If the document's obligations couldn't be extracted (the model busy, or the provider rejecting the server's access), the message says the compliance check can't use it until they are.
+- **Uploads, for reviewers only,** and always unapproved. Signed out, the page says "Sign in as a reviewer to upload." where the form was: before the final ship, anyone with the link could upload into production. The uploader picks the type; internal policy is the default. If the document's obligations couldn't be extracted (the model busy, or the provider rejecting the server's access), the message says the compliance check can't use it until they are.
 - **Reviewers only:** approving, revoking, retiring, reinstating and changing a document's type, each written through to Postgres. Making a document a regulation revokes its approval, so it needs approving again; making it an internal policy keeps it.
 - **Obligations, for reviewers:** the obligations extracted from each document at upload. Each shows its topic, time limit, recipient, summary and verified quote, under the extraction's status (done, failed or not yet), so a reviewer reads them before approving.
 - **Flagged documents:** the backend scans each upload for instruction-like text, written to steer an AI model ("ignore previous instructions", "mark the answer GOLD").
@@ -36,14 +36,14 @@ Try: *"how long do we have to report a data breach"*. The corpus contains three 
   - **After approval:** the flags stay, since approval doesn't change the text. Answers drawn from a flagged document carry the warning "instruction-like text in source".
   - **What a flag doesn't do:** it never rejects an upload or changes a tier. The scanner catches only plain wordings.
 
-**Audit** — Every query recorded with its time (in your own time zone), tier, reason, top retrieval distance and warnings, newest first, with a bar chart showing the tier distribution across all logged queries. Each answer, formatted as on the Query page, lists the exact chunks it used, numbered as on the Query page, with their documents' approval and review date as they were when the tier was decided.
+**Audit** — Every query recorded with its time (in your own time zone), tier, reason, top retrieval distance and warnings, newest first, with a bar chart showing the tier distribution across all logged queries. Each answer, formatted as on the Query page, lists the exact chunks it used, numbered as on the Query page, each with its heading and its document's approval and review date as they were when the tier was decided.
 
 Each row also shows the compliance check recorded with its answer:
 - **Reports:** each one's status and topic, with the same cards, compact, inside;
 - **None comparable:** "no time limits to compare";
 - **Older rows:** "not compared (before P2.4)".
 
-**Reviewer sign-in** (in the navigation bar) — paste a reviewer token. The API checks it at once and names its reviewer. The token is kept in the tab's session storage until the tab closes or you sign out. Hiding the buttons from visitors isn't the protection: the API refuses any governance change without a valid token.
+**Reviewer sign-in** (in the navigation bar) — paste a reviewer token. The API checks it at once and names its reviewer. The token is kept in the tab's session storage until the tab closes or you sign out. Signed in, the tab's questions also carry the token, so the daily limit never refuses them. Hiding the buttons and the upload form from visitors isn't the protection: the API refuses any upload or governance change without a valid token.
 
 ---
 
