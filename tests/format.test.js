@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  approveFlaggedQuestion, auditSourceLine, chunkFile, chunkGovernance, citationLabel, docTypeLabel, eventSummary,
-  extractionLine, flaggedUploadNote, flagLabel, flagsLine, floorLine, governanceLabel, isAlarm, isFlagged,
-  obligationLine, querySourceLine, readableTime, regulationNote, sourceLabel, stateLabel, statusLabel, timeLimit,
-  timingLine, topicLabel, uncertainOutcome, verdictLabel,
+  EXTRACTION_FAILED_NOTE, approveFlaggedQuestion, auditSourceLine, chunkFile, chunkGovernance, citationLabel,
+  docTypeLabel, eventSummary, extractionLine, flaggedUploadNote, flagLabel, flagsLine, floorLine, governanceLabel,
+  isAlarm, isFlagged, obligationLine, querySourceLine, readableTime, regulationNote, sourceLabel, stateLabel,
+  statusLabel, timeLimit, timingLine, topicLabel, uncertainOutcome, uploadExtractionNote, verdictLabel,
 } from "../app/format.js";
 
 process.env.TZ = "Asia/Kolkata"; // the times below are read as a viewer in India (UTC+5:30) would see them
@@ -252,4 +252,12 @@ test("a source on the Audit page keeps its chunk id, and the governance its row 
     "gdpr_ch3.txt::15::5b4a0e2a5f6c · distance 0.837 · approved · review 2027-05-25");
   // A row from before P1.1 recorded no governance
   assert.equal(auditSourceLine(chunk), "gdpr_ch3.txt::15::5b4a0e2a5f6c · distance 0.837");
+});
+
+test("an upload whose obligations couldn't be extracted says the compliance check can't use it yet", () => {
+  assert.equal(uploadExtractionNote("failed"), EXTRACTION_FAILED_NOTE);
+  assert.match(EXTRACTION_FAILED_NOTE, /compliance check can't use this document until they are/);
+  // A done extraction, or a reply from before P2.2 without the field, adds nothing
+  assert.equal(uploadExtractionNote("done"), "");
+  assert.equal(uploadExtractionNote(undefined), "");
 });

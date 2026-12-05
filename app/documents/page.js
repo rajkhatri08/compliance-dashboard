@@ -6,7 +6,7 @@ import WakeNotice from "../WakeNotice";
 import { callApi } from "../backend";
 import {
   approveFlaggedQuestion, docTypeLabel, eventSummary, extractionLine, flaggedUploadNote, flagsLine, isFlagged,
-  obligationLine, readableTime, uncertainOutcome,
+  obligationLine, readableTime, uncertainOutcome, uploadExtractionNote,
 } from "../format";
 import { signOut, useReviewer } from "../reviewer";
 
@@ -124,6 +124,7 @@ export default function Documents() {
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState("");
   const [uploadFlags, setUploadFlags] = useState([]); // from P3.1: what the scanner found in the last upload
+  const [uploadExtraction, setUploadExtraction] = useState(""); // from Ship 3.1: why its obligations are missing
   const [uploadError, setUploadError] = useState("");
 
   // The list, once the backend has answered /health (callApi waits), and again after each change. If an older fetch
@@ -283,6 +284,7 @@ export default function Documents() {
     setFile(chosen);
     setUploadMessage("");
     setUploadFlags([]);
+    setUploadExtraction("");
     setUploadError(chosen ? fileProblem(chosen) : "");
   }
 
@@ -290,6 +292,7 @@ export default function Documents() {
     setUploadError("");
     setUploadMessage("");
     setUploadFlags([]);
+    setUploadExtraction("");
     setUploading(true);
 
     const form = new FormData();
@@ -316,6 +319,7 @@ export default function Documents() {
     setDocType("internal_policy");
     setUploadMessage(UPLOADED);
     setUploadFlags(isFlagged(result.injection_flags) ? result.injection_flags : []);
+    setUploadExtraction(uploadExtractionNote(result.extraction_status));
     setReloads((count) => count + 1);
   }
 
@@ -384,7 +388,9 @@ export default function Documents() {
                       {d.retired && <span className="text-gray-500">RETIRED</span>}
                       {!d.retired && !d.approved && <span className="text-orange-700">UNAPPROVED</span>}
                       {!d.retired && !d.approved && d.expired && <span>{" · "}</span>}
-                      {!d.retired && d.expired && <span className="text-red-700">EXPIRED</span>}
+                      {/* Past its review date (the API's `expired`): still current policy, so "review overdue", as
+                          the tier's reason, the compliance card and the answer's warning say (Ship 3.1) */}
+                      {!d.retired && d.expired && <span className="text-red-700">REVIEW OVERDUE</span>}
                       {!d.retired && d.approved && !d.expired && <span className="text-green-700">CURRENT</span>}
                       {!d.retired && isFlagged(d.injection_flags) && (
                         <span>{" · "}<span className="text-amber-700">FLAGGED</span></span>
@@ -545,6 +551,7 @@ export default function Documents() {
           {isFlagged(uploadFlags) && (
             <p className="text-sm text-amber-800 dark:text-amber-400">{flaggedUploadNote(uploadFlags)}</p>
           )}
+          {uploadExtraction && <p className="text-sm text-amber-800 dark:text-amber-400">{uploadExtraction}</p>}
           {uploadError && <p className="text-sm text-red-700 dark:text-red-400">{uploadError}</p>}
         </div>
       </div>

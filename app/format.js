@@ -279,3 +279,12 @@ export function auditSourceLine(chunk) {
   const governance = chunkGovernance(chunk);
   return chunk.chunk_id + " · distance " + chunk.distance.toFixed(3) + (governance ? " · " + governance : "");
 }
+
+// From Ship 3.1: what an upload's message adds when its obligations couldn't be extracted (the reply's
+// extraction_status is "failed"). The same sentence whatever the cause, a busy model included; "" otherwise.
+export const EXTRACTION_FAILED_NOTE = "Its obligations couldn't be extracted, so the compliance check can't use this " +
+  "document until they are.";
+
+export function uploadExtractionNote(extractionStatus) {
+  return extractionStatus === "failed" ? EXTRACTION_FAILED_NOTE : "";
+}
